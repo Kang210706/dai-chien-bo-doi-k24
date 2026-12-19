@@ -140,6 +140,7 @@ export default function App() {
 
   const keysPressedRef = useRef<Set<string>>(new Set());
   const touchInputRef = useRef<InputState>(emptyInput());
+  const touchLatchRef = useRef<Partial<Record<keyof InputState, number>>>({});
   const lastSentOnlineInputRef = useRef<InputState>(emptyInput());
   const socketRef = useRef<RoomSocketClient | null>(null);
   const onlineTargetRef = useRef<MatchState | null>(null);
@@ -346,10 +347,24 @@ export default function App() {
     };
   }, []);
 
-  // Build keyboard + touch InputState for P1 / P2
+  // Build keyboard + touch InputState (with 80ms fast-tap latch so quick mobile taps never drop!)
   const readLocalInputs = useCallback((): [InputState, InputState] => {
     const keys = keysPressedRef.current;
-    const touch = touchInputRef.current;
+    const rawTouch = touchInputRef.current;
+    const now = performance.now();
+    const latch = touchLatchRef.current;
+    const t = (k: keyof InputState) => rawTouch[k] || (latch[k] ?? 0) > now;
+    const touch: InputState = {
+      left: rawTouch.left,
+      right: rawTouch.right,
+      block: rawTouch.block,
+      jump: t('jump'),
+      dash: t('dash'),
+      attack: t('attack'),
+      skill1: t('skill1'),
+      skill2: t('skill2'),
+      ult: t('ult'),
+    };
 
     if (modeRef.current === 'local') {
       const p1: InputState = {
@@ -477,7 +492,9 @@ export default function App() {
     const resize = () => {
       width = window.innerWidth;
       height = window.innerHeight;
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      // Lower DPR cap on phones for locked 60fps & zero touch-to-glass lag!
+      const isPhoneSize = Math.min(width, height) < 600 || width < 900;
+      const dpr = Math.min(window.devicePixelRatio || 1, isPhoneSize ? 1.25 : 2);
       canvas.width = Math.round(width * dpr);
       canvas.height = Math.round(height * dpr);
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -609,9 +626,10 @@ export default function App() {
 
         renderMatchFrame(ctx, width, height, state, particlesRef.current, timeSec);
 
-        // Throttled HUD updates (~20Hz or on discrete phase transition)
+        // Throttled HUD updates (~12Hz on mobile to save CPU for locked 60fps canvas!)
         hudSyncAccum += dt;
-        if (hudSyncAccum >= 0.05 || state.phase !== prevPhaseForHud) {
+        const hudInterval = width < 900 ? 0.085 : 0.05;
+        if (hudSyncAccum >= hudInterval || state.phase !== prevPhaseForHud) {
           hudSyncAccum = 0;
           prevPhaseForHud = state.phase;
           const [p1Name, p2Name] = getPlayerLabels();
@@ -798,6 +816,16 @@ export default function App() {
   const handleTouchInputChange = useCallback(
     (key: keyof InputState, pressed: boolean) => {
       soundEngine.unlock();
+      if (pressed && (key === 'attack' || key === 'skill1' || key === 'skill2' || key === 'ult' || key === 'dash' || key === 'jump')) {
+        touchLatchRef.current[key] = performance.now() + 80;
+        // Instant 0ms local visual squash feedback on tap
+        const slot = modeRef.current === 'online' && onlineSlotRef.current !== null ? onlineSlotRef.current : 0;
+        const f = matchRef.current.fighters[slot];
+        if (f && matchRef.current.phase === 'fighting') {
+          f.squashX = 1.12;
+          f.squashY = 0.9;
+        }
+      }
       if (touchInputRef.current[key] !== pressed) {
         touchInputRef.current[key] = pressed;
         flushOnlineInputNow();

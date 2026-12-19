@@ -1,0 +1,9 @@
+{
+  "name": "Đại chiến bố đời K24",
+  "short_name": "K24 Arena",
+  "display": "fullscreen",
+  "orientation": "any",
+  "background_color": "#0B161B",
+  "theme_color": "#0B161B",
+  "start_url": "/"
+}

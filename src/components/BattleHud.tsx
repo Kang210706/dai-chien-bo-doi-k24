@@ -122,7 +122,7 @@ export function BattleHud({
   };
 
   return (
-    <div className="fixed inset-0 z-10 pointer-events-none flex flex-col justify-between px-2.5 sm:px-4 pt-[max(0.5rem,env(safe-area-inset-top))] pb-[max(0.5rem,env(safe-area-inset-bottom))]">
+    <div className="fixed inset-0 z-10 pointer-events-none flex flex-col justify-between px-2.5 sm:px-4 pt-[max(0.5rem,env(safe-area-inset-top))] pb-[max(0.5rem,env(safe-area-inset-bottom))] mobile-landscape-top">
       {/* Top Fighting Arcade Bar */}
       <div className="w-full max-w-6xl mx-auto">
         <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-start gap-1.5 sm:gap-4">
@@ -150,7 +150,7 @@ export function BattleHud({
             </div>
 
             {/* Beveled HP Bar with trailing damage ghost */}
-            <div className="relative h-4 sm:h-6 rounded-sm bg-[#09151C] border-2 border-[#081319] overflow-hidden shadow-md">
+            <div className="relative h-4 sm:h-6 rounded-sm bg-[#09151C] border-2 border-[#081319] overflow-hidden mobile-landscape-hp">
               <div
                 className="absolute inset-y-0 left-0 bg-amber-400"
                 style={{ width: `${p1GhostPct}%` }}
@@ -243,7 +243,7 @@ export function BattleHud({
               </div>
             </div>
 
-            <div className="relative h-4 sm:h-6 rounded-sm bg-[#09151C] border-2 border-[#081319] overflow-hidden shadow-md">
+            <div className="relative h-4 sm:h-6 rounded-sm bg-[#09151C] border-2 border-[#081319] overflow-hidden mobile-landscape-hp">
               <div
                 className="absolute inset-y-0 right-0 bg-amber-400"
                 style={{ width: `${p2GhostPct}%` }}
@@ -291,9 +291,10 @@ export function BattleHud({
             }}
             aria-label="Toàn màn hình ngang"
             title="Toàn màn hình / Xoay ngang"
-            className="h-9 w-9 sm:hidden rounded-md bg-[#0B1922]/90 hover:bg-[#162C3B] border border-slate-600 text-slate-200 flex items-center justify-center cursor-pointer"
+            className="h-9 px-2.5 lg:hidden rounded-md bg-[#0B1922]/95 active:bg-[#1E3A4C] border border-[#3E9E98]/70 text-[#67C7C0] text-[11px] font-bold flex items-center gap-1 cursor-pointer"
           >
-            <Maximize2 className="w-4 h-4" />
+            <Maximize2 className="w-3.5 h-3.5" />
+            <span>Xoay ngang</span>
           </button>
 
           <button
@@ -368,9 +369,12 @@ export function BattleHud({
         )}
       </div>
 
-      {/* Bottom Area: Large Ergonomic Mobile Touch Pad (Portrait & Landscape!) */}
+      {/* Bottom Area: ZERO-LAG Solid Mobile Touch Pad (Portrait & Landscape!) */}
       {showTouchControls ? (
-        <div className="w-full max-w-6xl mx-auto flex items-end justify-between gap-2 pb-1 px-1 pointer-events-auto touch-none select-none">
+        <div
+          style={{ touchAction: 'none' }}
+          className="w-full max-w-6xl mx-auto flex items-end justify-between gap-2 pb-1 px-1 pointer-events-auto touch-none select-none mobile-landscape-pad"
+        >
           {/* Left Slide-Capable Directional Pad */}
           <div className="flex flex-col items-center gap-2 shrink-0">
             <div className="flex items-center gap-2">
@@ -378,7 +382,7 @@ export function BattleHud({
                 type="button"
                 aria-label="Nhảy"
                 {...bindTouch('jump')}
-                className="w-16 h-14 sm:w-18 sm:h-15 rounded-2xl bg-[#0E202B]/80 backdrop-blur-sm active:bg-[#3E9E98] active:scale-95 border-2 border-slate-300/75 text-white flex items-center justify-center shadow-lg transition-transform"
+                className="w-16 h-14 sm:w-18 sm:h-15 rounded-2xl bg-[#0E202B]/85 active:bg-[#3E9E98] border-2 border-slate-300/80 text-white flex items-center justify-center"
               >
                 <ArrowUp className="w-7 h-7" />
               </button>
@@ -386,14 +390,15 @@ export function BattleHud({
                 type="button"
                 aria-label="Đỡ đòn"
                 {...bindTouch('block')}
-                className="w-14 h-14 sm:w-16 sm:h-15 rounded-2xl bg-[#0E202B]/80 backdrop-blur-sm active:bg-sky-500 active:scale-95 border-2 border-sky-400/85 text-sky-200 flex items-center justify-center shadow-lg transition-transform"
+                className="w-14 h-14 sm:w-16 sm:h-15 rounded-2xl bg-[#0E202B]/85 active:bg-sky-500 border-2 border-sky-400/85 text-sky-200 flex items-center justify-center"
               >
                 <Shield className="w-6 h-6" />
               </button>
             </div>
 
             <div
-              className="flex items-center gap-2.5 p-1 rounded-full bg-[#09161D]/45 border border-slate-600/40"
+              style={{ touchAction: 'none' }}
+              className="flex items-center gap-2.5 p-1 rounded-full bg-[#09161D]/60 border border-slate-500/50"
               onPointerDown={(e) => {
                 e.preventDefault();
                 e.currentTarget.setPointerCapture?.(e.pointerId);
@@ -404,7 +409,10 @@ export function BattleHud({
                   handleDpadSlide(e);
                 }
               }}
-              onPointerUp={() => {
+              onPointerUp={(e) => {
+                if (e.currentTarget.hasPointerCapture?.(e.pointerId)) {
+                  e.currentTarget.releasePointerCapture(e.pointerId);
+                }
                 onTouchInputChange('left', false);
                 onTouchInputChange('right', false);
               }}
@@ -413,23 +421,23 @@ export function BattleHud({
                 onTouchInputChange('right', false);
               }}
             >
-              <div className="w-16 h-16 sm:w-18 sm:h-18 rounded-full bg-[#0E202B]/88 border-2 border-slate-300/80 text-white flex items-center justify-center shadow-lg">
+              <div className="w-16 h-16 sm:w-18 sm:h-18 rounded-full bg-[#0E202B]/90 border-2 border-slate-300/85 text-white flex items-center justify-center">
                 <ArrowLeft className="w-8 h-8" />
               </div>
-              <div className="w-16 h-16 sm:w-18 sm:h-18 rounded-full bg-[#0E202B]/88 border-2 border-slate-300/80 text-white flex items-center justify-center shadow-lg">
+              <div className="w-16 h-16 sm:w-18 sm:h-18 rounded-full bg-[#0E202B]/90 border-2 border-slate-300/85 text-white flex items-center justify-center">
                 <ArrowRight className="w-8 h-8" />
               </div>
             </div>
           </div>
 
-          {/* Right BIG Action Buttons */}
+          {/* Right BIG Zero-Lag Action Buttons */}
           <div className="flex flex-col items-end gap-2 shrink-0">
             <div className="flex items-center gap-2">
               <button
                 type="button"
                 aria-label="Lướt né đòn"
                 {...bindTouch('dash')}
-                className="h-12 sm:h-13 px-4 rounded-full bg-[#0E202B]/85 backdrop-blur-sm active:bg-slate-600 active:scale-95 border-2 border-slate-300/80 text-slate-100 text-xs sm:text-sm font-extrabold flex items-center gap-1.5 shadow-lg transition-transform"
+                className="h-12 sm:h-13 px-4 rounded-full bg-[#0E202B]/88 active:bg-slate-600 border-2 border-slate-300/85 text-slate-100 text-xs sm:text-sm font-extrabold flex items-center gap-1.5"
               >
                 <Wind className="w-4 h-4 sm:w-5 sm:h-5" />
                 <span>Lướt</span>
@@ -438,10 +446,10 @@ export function BattleHud({
                 type="button"
                 aria-label={`Tuyệt kỹ ${mySpec.ultimate.shortName}`}
                 {...bindTouch('ult')}
-                className={`h-12 sm:h-13 px-4 rounded-full border-2 text-xs sm:text-sm font-extrabold flex items-center gap-1.5 whitespace-nowrap shadow-lg active:scale-95 transition-transform ${
+                className={`h-12 sm:h-13 px-4 rounded-full border-2 text-xs sm:text-sm font-extrabold flex items-center gap-1.5 whitespace-nowrap ${
                   ultReady
-                    ? 'bg-[#E11D48] border-amber-300 text-white animate-pulse'
-                    : 'bg-[#1A131A]/85 backdrop-blur-sm border-slate-600 text-slate-300'
+                    ? 'bg-[#E11D48] border-amber-300 text-white'
+                    : 'bg-[#1A131A]/88 border-slate-600 text-slate-300'
                 }`}
               >
                 <Zap className="w-4 h-4 sm:w-5 sm:h-5" />
@@ -454,10 +462,10 @@ export function BattleHud({
                 type="button"
                 aria-label={`Chiêu 1 ${mySpec.skill1.shortName}`}
                 {...bindTouch('skill1')}
-                className={`w-16 h-16 sm:w-18 sm:h-18 rounded-full border-2 text-white flex flex-col items-center justify-center leading-tight shadow-lg active:scale-95 transition-transform ${
+                className={`w-16 h-16 sm:w-18 sm:h-18 rounded-full border-2 text-white flex flex-col items-center justify-center leading-tight ${
                   myCd1 > 0
-                    ? 'bg-amber-950/85 border-amber-700/60 text-amber-200/80'
-                    : 'bg-amber-600/92 active:bg-amber-500 border-amber-200'
+                    ? 'bg-amber-950/90 border-amber-700/60 text-amber-200/80'
+                    : 'bg-amber-600/95 active:bg-amber-400 border-amber-200'
                 }`}
               >
                 <span className="text-[11px] sm:text-xs font-extrabold truncate max-w-[56px]">
@@ -470,10 +478,10 @@ export function BattleHud({
                 type="button"
                 aria-label={`Chiêu 2 ${mySpec.skill2.shortName}`}
                 {...bindTouch('skill2')}
-                className={`w-16 h-16 sm:w-18 sm:h-18 rounded-full border-2 text-white flex flex-col items-center justify-center leading-tight shadow-lg active:scale-95 transition-transform ${
+                className={`w-16 h-16 sm:w-18 sm:h-18 rounded-full border-2 text-white flex flex-col items-center justify-center leading-tight ${
                   myCd2 > 0
-                    ? 'bg-teal-950/85 border-teal-700/60 text-teal-200/80'
-                    : 'bg-teal-600/92 active:bg-teal-500 border-teal-200'
+                    ? 'bg-teal-950/90 border-teal-700/60 text-teal-200/80'
+                    : 'bg-teal-600/95 active:bg-teal-400 border-teal-200'
                 }`}
               >
                 <span className="text-[11px] sm:text-xs font-extrabold truncate max-w-[56px]">
@@ -486,7 +494,7 @@ export function BattleHud({
                 type="button"
                 aria-label="Đánh thường"
                 {...bindTouch('attack')}
-                className="w-[74px] h-[74px] sm:w-20 sm:h-20 rounded-full bg-[#E11D48]/95 active:bg-rose-500 active:scale-95 border-3 border-rose-200 text-white font-display text-xl sm:text-2xl font-extrabold flex items-center justify-center shadow-xl transition-transform"
+                className="w-[74px] h-[74px] sm:w-20 sm:h-20 rounded-full bg-[#E11D48] active:bg-rose-400 border-3 border-rose-200 text-white font-display text-xl sm:text-2xl font-extrabold flex items-center justify-center"
               >
                 ĐÁNH
               </button>

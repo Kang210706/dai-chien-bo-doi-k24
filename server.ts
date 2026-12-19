@@ -24,7 +24,7 @@ const VALID_FIGHTERS = new Set<string>(FIGHTER_ROSTER.map((f) => f.id));
 
 interface ConnectedPlayer {
   ws: WebSocket;
-  slot: 0 | 1;
+  slot: number;
   name: string;
   fighterId: FighterId;
   ready: boolean;
@@ -34,8 +34,9 @@ interface ConnectedPlayer {
 interface GameRoom {
   code: string;
   status: 'waiting' | 'selecting' | 'playing' | 'finished';
+  teamSize: 1 | 2;
   hpMultiplier: number;
-  players: [ConnectedPlayer | null, ConnectedPlayer | null];
+  players: (ConnectedPlayer | null)[];
   match: MatchState | null;
   pendingEvents: MatchEvent[];
   rematchVotes: Set<number>;
@@ -44,21 +45,58 @@ interface GameRoom {
 }
 
 const rooms = new Map<string, GameRoom>();
-const socketRoomMap = new Map<WebSocket, { room: GameRoom; slot: 0 | 1 }>();
+const socketRoomMap = new Map<WebSocket, { room: GameRoom; slot: number }>();
+
+const r1 = (n: number) => Math.round(n * 10) / 10;
+const r2 = (n: number) => Math.round(n * 100) / 100;
 
 function slimFighter(f: MatchState['fighters'][0]) {
-  const { prevInput: _prev, ...rest } = f;
-  return rest;
+  return {
+    ...f,
+    x: r1(f.x),
+    y: r1(f.y),
+    vx: Math.round(f.vx),
+    vy: Math.round(f.vy),
+    hp: Math.round(f.hp),
+    energy: Math.round(f.energy),
+    actionTimer: r2(f.actionTimer),
+    actionDuration: r2(f.actionDuration),
+    cdSkill1: r2(f.cdSkill1),
+    cdSkill2: r2(f.cdSkill2),
+    cdDash: r2(f.cdDash),
+    hitFlashTimer: r2(f.hitFlashTimer),
+    armorTimer: r2(f.armorTimer),
+    reflectTimer: r2(f.reflectTimer),
+    speedBuffTimer: r2(f.speedBuffTimer),
+    slowTimer: r2(f.slowTimer),
+    confuseTimer: r2(f.confuseTimer),
+    hypnotizeTimer: r2(f.hypnotizeTimer ?? 0),
+    formTimer: r2(f.formTimer),
+    walkCycle: r1(f.walkCycle),
+    squashX: r2(f.squashX),
+    squashY: r2(f.squashY),
+    prevInput: emptyInput(),
+  };
 }
 
 function slimMatchState(state: MatchState): MatchState {
   return {
     ...state,
+    roundTimer: r1(state.roundTimer),
+    phaseTimer: r2(state.phaseTimer),
+    hitstopTimer: r2(state.hitstopTimer),
+    shakeTrauma: r2(state.shakeTrauma),
+    ultFlashTimer: r2(state.ultFlashTimer),
     events: [],
-    fighters: [
-      { ...slimFighter(state.fighters[0]), prevInput: emptyInput() },
-      { ...slimFighter(state.fighters[1]), prevInput: emptyInput() },
-    ],
+    projectiles: state.projectiles.map((p) => ({
+      ...p,
+      x: Math.round(p.x),
+      y: Math.round(p.y),
+      vx: Math.round(p.vx),
+      vy: Math.round(p.vy),
+      ttl: r2(p.ttl),
+    })),
+    fighters: state.fighters.map(slimFighter),
   };
 }
 
@@ -72,6 +110,7 @@ function toRoomSnapshot(room: GameRoom): RoomSnapshot {
     if (!p) return null;
     return {
       slot: p.slot,
+      team: p.slot % 2 === 0 ? 0 : 1,
       name: p.name,
       fighterId: p.fighterId,
       ready: p.ready,
@@ -81,8 +120,9 @@ function toRoomSnapshot(room: GameRoom): RoomSnapshot {
   return {
     code: room.code,
     status: room.status,
+    teamSize: room.teamSize,
     hpMultiplier: room.hpMultiplier,
-    players: [mapPlayer(room.players[0]), mapPlayer(room.players[1])],
+    players: room.players.map(mapPlayer),
   };
 }
 
@@ -124,10 +164,8 @@ function leaveCurrentRoom(ws: WebSocket): void {
     room.players[slot] = null;
   }
 
-  const otherSlot: 0 | 1 = slot === 0 ? 1 : 0;
-  const other = room.players[otherSlot];
-
-  if (!other) {
+  const remaining = room.players.filter((p): p is ConnectedPlayer => p !== null);
+  if (remaining.length === 0) {
     rooms.delete(room.code);
     return;
   }
@@ -135,34 +173,41 @@ function leaveCurrentRoom(ws: WebSocket): void {
   room.match = null;
   room.pendingEvents = [];
   room.rematchVotes.clear();
-  room.status = 'waiting';
-  other.ready = false;
-  other.input = emptyInput();
+  room.status = remaining.length < room.teamSize * 2 ? 'waiting' : 'selecting';
+  for (const p of remaining) {
+    p.ready = false;
+    p.input = emptyInput();
+  }
   room.lastActivity = Date.now();
 
-  sendMsg(other.ws, {
-    type: 'opponent_disconnected',
-    message: 'Đối thủ đã rời phòng. Bạn có thể chờ người khác nhập mã phòng để đấu tiếp.',
-  });
+  for (const p of remaining) {
+    sendMsg(p.ws, {
+      type: 'opponent_disconnected',
+      message: 'Một người chơi đã rời phòng. Chờ người khác vào đủ để chiến tiếp nhé!',
+    });
+  }
   broadcastRoomUpdate(room);
 }
 
 function startRoomMatch(room: GameRoom): void {
-  const p0 = room.players[0];
-  const p1 = room.players[1];
-  if (!p0 || !p1) return;
-  p0.input = emptyInput();
-  p1.input = emptyInput();
-  room.match = createMatchState(p0.fighterId, p1.fighterId, room.hpMultiplier);
+  const needed = room.teamSize * 2;
+  for (let i = 0; i < needed; i++) {
+    if (!room.players[i]) return;
+    room.players[i]!.input = emptyInput();
+  }
+  const p0 = room.players[0]!;
+  const p1 = room.players[1]!;
+  const extra: [FighterId, FighterId] | undefined =
+    room.teamSize === 2 ? [room.players[2]!.fighterId, room.players[3]!.fighterId] : undefined;
+  room.match = createMatchState(p0.fighterId, p1.fighterId, room.hpMultiplier, extra);
   room.pendingEvents = [];
   room.rematchVotes.clear();
   room.status = 'playing';
   room.broadcastCounter = 0;
   broadcastRoomUpdate(room);
+  const slim = slimMatchState(room.match);
   for (const p of room.players) {
-    if (p && room.match) {
-      sendMsg(p.ws, { type: 'match_state', state: room.match, events: [] });
-    }
+    if (p) sendMsg(p.ws, { type: 'match_state', state: slim, events: [] });
   }
 }
 
@@ -199,8 +244,8 @@ async function startServer(): Promise<void> {
       res.status(404).json({ exists: false });
       return;
     }
-    const playerCount = (room.players[0] ? 1 : 0) + (room.players[1] ? 1 : 0);
-    res.json({ exists: true, code: room.code, status: room.status, playerCount });
+    const playerCount = room.players.filter(Boolean).length;
+    res.json({ exists: true, code: room.code, status: room.status, playerCount, maxPlayers: room.teamSize * 2 });
   });
 
   wss.on('connection', (ws) => {
@@ -217,23 +262,32 @@ async function startServer(): Promise<void> {
         return;
       }
 
+      if (msg.type === 'client_ping') {
+        sendMsg(ws, { type: 'server_pong', ts: Number(msg.ts) || Date.now() });
+        return;
+      }
+
       if (msg.type === 'create_room') {
         leaveCurrentRoom(ws);
         const existing = new Set(rooms.keys());
         const code = generateRoomCode(existing);
+        const teamSize: 1 | 2 = msg.teamSize === 2 ? 2 : 1;
         const player: ConnectedPlayer = {
           ws,
           slot: 0,
-          name: sanitizeName(msg.playerName, 'Học viên 1'),
+          name: sanitizeName(msg.playerName, 'Chiến thần 1'),
           fighterId: 'bo_khang',
           ready: false,
           input: emptyInput(),
         };
+        const slots: (ConnectedPlayer | null)[] = new Array(teamSize * 2).fill(null);
+        slots[0] = player;
         const room: GameRoom = {
           code,
           status: 'waiting',
+          teamSize,
           hpMultiplier: 1,
-          players: [player, null],
+          players: slots,
           match: null,
           pendingEvents: [],
           rematchVotes: new Set(),
@@ -258,23 +312,24 @@ async function startServer(): Promise<void> {
           sendMsg(ws, { type: 'room_error', message: `Không tìm thấy phòng "${code}". Hãy kiểm tra lại mã phòng.` });
           return;
         }
-        const openSlot: 0 | 1 | null = !room.players[0] ? 0 : !room.players[1] ? 1 : null;
-        if (openSlot === null) {
-          sendMsg(ws, { type: 'room_error', message: `Phòng "${code}" đã đủ 2 người chơi.` });
+        const openSlot = room.players.findIndex((p) => p === null);
+        if (openSlot === -1) {
+          sendMsg(ws, { type: 'room_error', message: `Phòng "${code}" đã đủ ${room.teamSize * 2} người chơi.` });
           return;
         }
 
-        const defaultFighter: FighterId = openSlot === 0 ? 'bo_khang' : 'chi_nho';
+        const defaultFighters: FighterId[] = ['bo_khang', 'chi_nho', 'thu_nginh', 'james_jesp'];
         const player: ConnectedPlayer = {
           ws,
           slot: openSlot,
-          name: sanitizeName(msg.playerName, `Học viên ${openSlot + 1}`),
-          fighterId: defaultFighter,
+          name: sanitizeName(msg.playerName, `Chiến thần ${openSlot + 1}`),
+          fighterId: defaultFighters[openSlot % defaultFighters.length],
           ready: false,
           input: emptyInput(),
         };
         room.players[openSlot] = player;
-        room.status = 'selecting';
+        const filled = room.players.filter(Boolean).length;
+        room.status = filled >= room.teamSize * 2 ? 'selecting' : 'waiting';
         room.lastActivity = Date.now();
         socketRoomMap.set(ws, { room, slot: openSlot });
 
@@ -313,7 +368,10 @@ async function startServer(): Promise<void> {
         if (room.status !== 'selecting') return;
         player.ready = Boolean(msg.ready);
         broadcastRoomUpdate(room);
-        if (room.players[0]?.ready && room.players[1]?.ready) {
+        const allFullAndReady =
+          room.players.length === room.teamSize * 2 &&
+          room.players.every((p) => p !== null && p.ready);
+        if (allFullAndReady) {
           startRoomMatch(room);
         }
         return;
@@ -329,13 +387,14 @@ async function startServer(): Promise<void> {
       if (msg.type === 'request_rematch') {
         if (room.status !== 'finished') return;
         room.rematchVotes.add(slot);
-        if (room.rematchVotes.size >= 2 && room.players[0] && room.players[1]) {
+        const needed = room.teamSize * 2;
+        if (room.rematchVotes.size >= needed && room.players.every(Boolean)) {
           startRoomMatch(room);
         } else {
-          // Allow switching fighter before rematch if desired
           room.status = 'selecting';
-          if (room.players[0]) room.players[0].ready = room.rematchVotes.has(0);
-          if (room.players[1]) room.players[1].ready = room.rematchVotes.has(1);
+          room.players.forEach((p, idx) => {
+            if (p) p.ready = room.rematchVotes.has(idx);
+          });
           broadcastRoomUpdate(room);
         }
         return;
@@ -363,17 +422,15 @@ async function startServer(): Promise<void> {
       }
 
       if (room.status !== 'playing' || !room.match) continue;
-      const p0 = room.players[0];
-      const p1 = room.players[1];
-      if (!p0 || !p1) continue;
+      const inputs = room.players.map((p) => (p ? p.input : emptyInput()));
+      if (room.players.some((p) => !p)) continue;
 
-      const events = stepMatch(room.match, [p0.input, p1.input], 1 / 60);
+      const events = stepMatch(room.match, inputs, 1 / 60);
       if (events.length > 0) {
         room.pendingEvents.push(...events);
       }
 
       room.broadcastCounter += 1;
-      // Broadcast at full 60Hz for buttery-smooth online gameplay
       const shouldBroadcast = room.broadcastCounter >= 1 || room.pendingEvents.length > 0 || room.match.phase === 'match_end';
 
       if (shouldBroadcast) {
@@ -384,8 +441,9 @@ async function startServer(): Promise<void> {
           events: room.pendingEvents,
         };
         const serialized = JSON.stringify(payload);
-        if (p0.ws.readyState === WebSocket.OPEN) p0.ws.send(serialized);
-        if (p1.ws.readyState === WebSocket.OPEN) p1.ws.send(serialized);
+        for (const p of room.players) {
+          if (p && p.ws.readyState === WebSocket.OPEN) p.ws.send(serialized);
+        }
         room.pendingEvents = [];
       }
 

@@ -16,7 +16,7 @@ interface RosterSelectScreenProps {
   hpMultiplier: number;
   onChangeHpMultiplier: (mult: number) => void;
   onlineRoom: RoomSnapshot | null;
-  onlineSlot: 0 | 1 | null;
+  onlineSlot: number | null;
   onToggleReady: () => void;
 }
 
@@ -37,7 +37,7 @@ export function RosterSelectScreen({
   onToggleReady,
 }: RosterSelectScreenProps) {
   const isOnline = mode === 'online';
-  const effectiveSlot: 0 | 1 = isOnline && onlineSlot !== null ? onlineSlot : activePickSlot;
+  const effectiveSlot: 0 | 1 = isOnline && onlineSlot !== null ? (onlineSlot % 2 === 0 ? 0 : 1) : activePickSlot;
   const focusedId = effectiveSlot === 0 ? p1Id : p2Id;
   const spec = getFighterSpec(focusedId);
 
@@ -45,8 +45,9 @@ export function RosterSelectScreen({
   const p2Spec = getFighterSpec(p2Id);
 
   const myReady = isOnline && onlineRoom && onlineSlot !== null ? Boolean(onlineRoom.players[onlineSlot]?.ready) : false;
-  const oppReady =
-    isOnline && onlineRoom && onlineSlot !== null ? Boolean(onlineRoom.players[onlineSlot === 0 ? 1 : 0]?.ready) : false;
+  const readyCount = isOnline && onlineRoom ? onlineRoom.players.filter((p) => p?.ready).length : 0;
+  const totalCount = isOnline && onlineRoom ? (onlineRoom.teamSize ?? 1) * 2 : 2;
+  const oppReady = readyCount >= totalCount && totalCount > 0;
 
   return (
     <div className="fixed inset-0 z-20 flex flex-col bg-[#081319]/94 backdrop-blur-sm overflow-hidden">
@@ -70,10 +71,12 @@ export function RosterSelectScreen({
                 </h1>
                 <p className="text-[11px] sm:text-sm text-slate-300 mt-0.5 truncate">
                   {isOnline && onlineRoom
-                    ? `Phòng Online: ${onlineRoom.code} · Bạn là P${(onlineSlot ?? 0) + 1}`
-                    : mode === 'local'
-                      ? '2 Người / 1 Máy · Chọn nhân vật cho P1 và P2'
-                      : 'Đấu Với Máy (AI) · Chọn chiến thần của bạn'}
+                    ? `Phòng ${onlineRoom.teamSize === 2 ? '2v2' : '1v1'}: ${onlineRoom.code} · Bạn là P${(onlineSlot ?? 0) + 1} (Team ${(onlineSlot ?? 0) % 2 === 0 ? 'Xanh' : 'Đỏ'})`
+                    : mode === '2v2'
+                      ? 'Chế độ 2vs2 · Bạn + Đồng Đội AI vs 2 Máy!'
+                      : mode === 'local'
+                        ? '2 Người / 1 Máy · Chọn nhân vật cho P1 và P2'
+                        : 'Đấu Với Máy (AI) · Chọn chiến thần của bạn'}
                 </p>
               </div>
             </div>

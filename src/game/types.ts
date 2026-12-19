@@ -10,7 +10,7 @@ export type FighterId =
   | 'o_chan'
   | 'lay';
 
-export type GameMode = 'ai' | 'local' | 'online';
+export type GameMode = 'ai' | 'local' | 'online' | '2v2';
 
 export type ScreenState = 'title' | 'lobby' | 'select' | 'playing' | 'paused' | 'gameover';
 
@@ -86,7 +86,8 @@ export interface InputState {
 }
 
 export interface FighterState {
-  slot: 0 | 1;
+  slot: number;
+  team?: 0 | 1;
   fighterId: FighterId;
   x: number;
   y: number;
@@ -105,6 +106,7 @@ export interface FighterState {
   comboStep: number;
   comboCount: number;
   comboResetTimer: number;
+  comboChainResetTimer?: number;
   cdSkill1: number;
   cdSkill2: number;
   cdDash: number;
@@ -142,6 +144,7 @@ export type ProjectileKind =
   | 'hypno_pendulum'
   | 'cow_charge'
   | 'lottery_ticket'
+  | 'boss_question'
   | 'lie_bubble'
   | 'tire_shockwave'
   | 'milk_bottle'
@@ -158,7 +161,8 @@ export type ProjectileKind =
 
 export interface ProjectileState {
   id: number;
-  ownerSlot: 0 | 1;
+  ownerSlot: number;
+  ownerTeam?: 0 | 1;
   kind: ProjectileKind;
   x: number;
   y: number;
@@ -232,7 +236,7 @@ export interface MatchEvent {
   type: MatchEventType;
   x: number;
   y: number;
-  slot?: 0 | 1;
+  slot?: number;
   color?: string;
   intensity?: number;
 }
@@ -253,10 +257,11 @@ export interface MatchState {
   ultFlashColor: string;
   ultBannerText: string;
   ultBannerSlot: 0 | 1;
-  winnerSlot: 0 | 1 | null;
-  roundWinnerSlot: 0 | 1 | 'draw' | null;
+  winnerSlot: number | null;
+  roundWinnerSlot: number | 'draw' | null;
   hpMultiplier?: number;
-  fighters: [FighterState, FighterState];
+  teamSize?: 1 | 2;
+  fighters: FighterState[];
   projectiles: ProjectileState[];
   callouts: ComicCallout[];
   events: MatchEvent[];
@@ -266,7 +271,8 @@ export interface MatchState {
 }
 
 export interface RoomPlayerInfo {
-  slot: 0 | 1;
+  slot: number;
+  team?: 0 | 1;
   name: string;
   fighterId: FighterId;
   ready: boolean;
@@ -276,23 +282,26 @@ export interface RoomPlayerInfo {
 export interface RoomSnapshot {
   code: string;
   status: 'waiting' | 'selecting' | 'playing' | 'finished';
+  teamSize?: 1 | 2;
   hpMultiplier?: number;
-  players: [RoomPlayerInfo | null, RoomPlayerInfo | null];
+  players: (RoomPlayerInfo | null)[];
 }
 
 export type ClientMessage =
-  | { type: 'create_room'; playerName: string }
+  | { type: 'create_room'; playerName: string; teamSize?: 1 | 2 }
   | { type: 'join_room'; code: string; playerName: string }
   | { type: 'select_fighter'; fighterId: FighterId }
   | { type: 'set_hp_multiplier'; hpMultiplier: number }
   | { type: 'toggle_ready'; ready: boolean }
   | { type: 'input'; input: InputState }
   | { type: 'request_rematch' }
+  | { type: 'client_ping'; ts: number }
   | { type: 'leave_room' };
 
 export type ServerMessage =
-  | { type: 'room_joined'; code: string; slot: 0 | 1; room: RoomSnapshot }
+  | { type: 'room_joined'; code: string; slot: number; room: RoomSnapshot }
   | { type: 'room_update'; room: RoomSnapshot }
   | { type: 'room_error'; message: string }
   | { type: 'match_state'; state: MatchState; events: MatchEvent[] }
+  | { type: 'server_pong'; ts: number }
   | { type: 'opponent_disconnected'; message: string };

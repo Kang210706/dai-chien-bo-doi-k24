@@ -43,12 +43,13 @@ export interface HudSnapshot {
   phaseTimer: number;
   ultBannerText: string;
   ultFlashTimer: number;
+  pingMs?: number | null;
 }
 
 interface BattleHudProps {
   hud: HudSnapshot;
   mode: GameMode;
-  controlledSlot: 0 | 1;
+  controlledSlot: number;
   roomCode: string | null;
   muted: boolean;
   showTouchControls: boolean;
@@ -200,8 +201,21 @@ export function BattleHud({
               </div>
             </div>
             {roomCode && (
-              <div className="mt-1 text-[10px] sm:text-[11px] font-mono-tabular font-bold text-slate-200 hud-stroke-sm">
-                PHÒNG {roomCode}
+              <div className="mt-1 flex items-center gap-1.5 text-[10px] sm:text-[11px] font-mono-tabular font-bold text-slate-200 hud-stroke-sm whitespace-nowrap">
+                <span>PHÒNG {roomCode}</span>
+                {typeof hud.pingMs === 'number' && (
+                  <span
+                    className={
+                      hud.pingMs < 70
+                        ? 'text-emerald-300'
+                        : hud.pingMs < 140
+                          ? 'text-amber-300'
+                          : 'text-rose-400'
+                    }
+                  >
+                    · {hud.pingMs}ms
+                  </span>
+                )}
               </div>
             )}
           </div>

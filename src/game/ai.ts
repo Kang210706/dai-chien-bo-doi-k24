@@ -17,7 +17,7 @@ export function createBotBrain(): BotBrain {
 
 export function computeBotInput(
   state: MatchState,
-  botSlot: 0 | 1,
+  botSlot: number,
   brain: BotBrain,
   dt: number
 ): InputState {
@@ -25,8 +25,15 @@ export function computeBotInput(
   if (state.phase !== 'fighting') return input;
 
   const self = state.fighters[botSlot];
-  const opp = state.fighters[botSlot === 0 ? 1 : 0];
-  if (self.action === 'ko') return input;
+  if (!self || self.action === 'ko') return input;
+  const myTeam = self.team ?? (botSlot % 2 === 0 ? 0 : 1);
+  const enemies = state.fighters.filter(
+    (f) => (f.team ?? (f.slot % 2 === 0 ? 0 : 1)) !== myTeam && f.action !== 'ko'
+  );
+  const opp =
+    enemies.sort((a, b) => Math.abs(a.x - self.x) - Math.abs(b.x - self.x))[0] ??
+    state.fighters[botSlot === 0 ? 1 : 0];
+  if (!opp) return input;
 
   const dx = opp.x - self.x;
   const dist = Math.abs(dx);
@@ -38,7 +45,7 @@ export function computeBotInput(
   // Detect incoming enemy projectile for reactive jump or block
   const incomingProj = state.projectiles.find(
     (p) =>
-      p.ownerSlot !== botSlot &&
+      (p.ownerTeam ?? (p.ownerSlot % 2 === 0 ? 0 : 1)) !== myTeam &&
       Math.abs(p.x - self.x) < 170 &&
       Math.sign(p.vx) === Math.sign(self.x - p.x)
   );

@@ -5,6 +5,7 @@ interface TitleScreenProps {
   muted: boolean;
   onToggleMute: () => void;
   onStartAI: () => void;
+  onStart2v2AI: () => void;
   onOpenOnline: () => void;
   onStartLocal2P: () => void;
 }
@@ -13,6 +14,7 @@ export function TitleScreen({
   muted,
   onToggleMute,
   onStartAI,
+  onStart2v2AI,
   onOpenOnline,
   onStartLocal2P,
 }: TitleScreenProps) {
@@ -130,6 +132,15 @@ export function TitleScreen({
           >
             <Globe className="w-5 h-5 shrink-0" />
             <span>Đấu Online (Mời Bạn)</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={onStart2v2AI}
+            className="flex-1 min-w-[160px] min-h-[48px] px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-[#1C1917] font-extrabold text-sm flex items-center justify-center gap-2 transition-transform active:scale-[0.97] whitespace-nowrap cursor-pointer shadow-lg"
+          >
+            <Swords className="w-4 h-4 shrink-0" />
+            <span>Đấu 2vs2 (Đồng Đội)</span>
           </button>
 
           <button

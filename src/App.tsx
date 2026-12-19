@@ -26,25 +26,31 @@ function buildHudSnapshot(
   state: MatchState,
   ghostHp: [number, number],
   p1Label: string,
-  p2Label: string
+  p2Label: string,
+  pingMs: number | null = null
 ): HudSnapshot {
   const f0 = state.fighters[0];
   const f1 = state.fighters[1];
+  const is2v2 = state.fighters.length >= 4;
+  const team0Hp = is2v2 ? state.fighters.filter((f) => (f.team ?? f.slot % 2) === 0).reduce((s, f) => s + f.hp, 0) : f0.hp;
+  const team0Max = is2v2 ? state.fighters.filter((f) => (f.team ?? f.slot % 2) === 0).reduce((s, f) => s + f.maxHp, 0) : f0.maxHp;
+  const team1Hp = is2v2 ? state.fighters.filter((f) => (f.team ?? f.slot % 2) === 1).reduce((s, f) => s + f.hp, 0) : f1.hp;
+  const team1Max = is2v2 ? state.fighters.filter((f) => (f.team ?? f.slot % 2) === 1).reduce((s, f) => s + f.maxHp, 0) : f1.maxHp;
   return {
     p1Id: f0.fighterId,
     p2Id: f1.fighterId,
-    p1Name: p1Label,
-    p2Name: p2Label,
-    p1Hp: f0.hp,
-    p1MaxHp: f0.maxHp,
+    p1Name: is2v2 ? `TEAM XANH` : p1Label,
+    p2Name: is2v2 ? `TEAM ĐỎ` : p2Label,
+    p1Hp: team0Hp,
+    p1MaxHp: team0Max,
     p1GhostHp: ghostHp[0],
     p1Energy: f0.energy,
     p1Combo: f0.comboCount,
     p1Cd1: f0.cdSkill1,
     p1Cd2: f0.cdSkill2,
     p1Confused: f0.confuseTimer > 0,
-    p2Hp: f1.hp,
-    p2MaxHp: f1.maxHp,
+    p2Hp: team1Hp,
+    p2MaxHp: team1Max,
     p2GhostHp: ghostHp[1],
     p2Energy: f1.energy,
     p2Combo: f1.comboCount,
@@ -58,6 +64,7 @@ function buildHudSnapshot(
     phaseTimer: state.phaseTimer,
     ultBannerText: state.ultBannerText,
     ultFlashTimer: state.ultFlashTimer,
+    pingMs,
   };
 }
 
@@ -98,9 +105,10 @@ export default function App() {
 
   // Online room state
   const [onlineRoom, setOnlineRoom] = useState<RoomSnapshot | null>(null);
-  const [onlineSlot, setOnlineSlot] = useState<0 | 1 | null>(null);
+  const [onlineSlot, setOnlineSlot] = useState<number | null>(null);
   const [lobbyConnecting, setLobbyConnecting] = useState(false);
   const [lobbyError, setLobbyError] = useState<string | null>(null);
+  const pingMsRef = useRef<number | null>(null);
 
   // Match end frozen snapshot
   const [endSummary, setEndSummary] = useState<{
@@ -117,7 +125,7 @@ export default function App() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const screenRef = useRef<ScreenState>(screen);
   const modeRef = useRef<GameMode>(mode);
-  const onlineSlotRef = useRef<0 | 1 | null>(onlineSlot);
+  const onlineSlotRef = useRef<number | null>(onlineSlot);
   const onlineRoomRef = useRef<RoomSnapshot | null>(onlineRoom);
 
   const matchRef = useRef<MatchState>(createMatchState('bo_khang', 'chi_nho'));
@@ -125,6 +133,8 @@ export default function App() {
   const demoBrain0Ref = useRef(createBotBrain());
   const demoBrain1Ref = useRef(createBotBrain());
   const aiBrainRef = useRef(createBotBrain());
+  const aiBrain2Ref = useRef(createBotBrain());
+  const aiBrain3Ref = useRef(createBotBrain());
   const particlesRef = useRef(new ParticlePool());
   const ghostHpRef = useRef<[number, number]>([104, 112]);
 
@@ -232,6 +242,10 @@ export default function App() {
     if (socketRef.current) return socketRef.current;
     const client = new RoomSocketClient(
       (msg: ServerMessage) => {
+        if (msg.type === 'server_pong') {
+          pingMsRef.current = Math.max(1, Math.round(performance.now() - msg.ts));
+          return;
+        }
         if (msg.type === 'room_error') {
           setLobbyConnecting(false);
           setLobbyError(msg.message);
@@ -486,6 +500,7 @@ export default function App() {
     const FIXED_DT = 1 / 60;
     let hudSyncAccum = 0;
     let onlineSendAccum = 0;
+    let pingAccum = 0;
     let prevPhaseForHud = matchRef.current.phase;
 
     const loop = (now: number) => {
@@ -502,17 +517,22 @@ export default function App() {
         if (modeRef.current === 'online') {
           const [localInput] = readLocalInputs();
           onlineSendAccum += dt;
+          pingAccum += dt;
+          if (pingAccum >= 2.0) {
+            pingAccum = 0;
+            socketRef.current?.send({ type: 'client_ping', ts: performance.now() });
+          }
           if (!inputsEqual(localInput, lastSentOnlineInputRef.current) || onlineSendAccum >= 0.025) {
             onlineSendAccum = 0;
             lastSentOnlineInputRef.current = { ...localInput };
             socketRef.current?.send({ type: 'input', input: localInput });
           }
 
-          // Zero-latency client-side prediction for local fighter movement
+          // Zero-latency client-side prediction for local fighter movement AND jump!
           const mySlot = onlineSlotRef.current;
           if (mySlot !== null && state.phase === 'fighting') {
             const me = state.fighters[mySlot];
-            if (me.action === 'idle' || me.action === 'walk' || me.action === 'jump') {
+            if (me && (me.action === 'idle' || me.action === 'walk' || me.action === 'jump')) {
               const spec = getFighterSpec(me.fighterId);
               const effInput = me.confuseTimer > 0
                 ? { ...localInput, left: localInput.right, right: localInput.left }
@@ -523,6 +543,11 @@ export default function App() {
                 me.x = Math.max(80, Math.min(1200, me.x + moveDir * spec.moveSpeed * speedMult * dt));
                 me.walkCycle += Math.abs(spec.moveSpeed * dt) * 0.065;
                 if (me.grounded) me.action = 'walk';
+              }
+              if (effInput.jump && me.grounded) {
+                me.vy = -spec.jumpForce;
+                me.grounded = false;
+                me.action = 'jump';
               }
             }
           }
@@ -536,12 +561,22 @@ export default function App() {
             simAccum -= FIXED_DT;
             steps += 1;
             const [in0, in1Local] = readLocalInputs();
-            const in1 =
-              modeRef.current === 'ai'
-                ? computeBotInput(state, 1, aiBrainRef.current, FIXED_DT)
-                : in1Local;
+            const stepInputs =
+              modeRef.current === '2v2' && state.fighters.length >= 4
+                ? [
+                    in0,
+                    computeBotInput(state, 1, aiBrainRef.current, FIXED_DT),
+                    computeBotInput(state, 2, aiBrain2Ref.current, FIXED_DT),
+                    computeBotInput(state, 3, aiBrain3Ref.current, FIXED_DT),
+                  ]
+                : [
+                    in0,
+                    modeRef.current === 'ai'
+                      ? computeBotInput(state, 1, aiBrainRef.current, FIXED_DT)
+                      : in1Local,
+                  ];
 
-            const events = stepMatch(state, [in0, in1], FIXED_DT);
+            const events = stepMatch(state, stepInputs, FIXED_DT);
             for (const ev of events) {
               particlesRef.current.burstFromEvent(ev);
               soundEngine.playEvent(ev);
@@ -555,11 +590,18 @@ export default function App() {
           }
         }
 
-        // Smooth trailing ghost HP bar decay
+        // Smooth trailing ghost HP bar decay (supports Team HP in 2v2!)
+        const is2v2 = state.fighters.length >= 4;
+        const targets: [number, number] = is2v2
+          ? [
+              state.fighters.filter((f) => (f.team ?? f.slot % 2) === 0).reduce((s, f) => s + f.hp, 0),
+              state.fighters.filter((f) => (f.team ?? f.slot % 2) === 1).reduce((s, f) => s + f.hp, 0),
+            ]
+          : [state.fighters[0].hp, state.fighters[1].hp];
         for (let i = 0; i < 2; i++) {
-          const targetHp = state.fighters[i].hp;
+          const targetHp = targets[i];
           if (ghostHpRef.current[i] > targetHp) {
-            ghostHpRef.current[i] = Math.max(targetHp, ghostHpRef.current[i] - dt * 28);
+            ghostHpRef.current[i] = Math.max(targetHp, ghostHpRef.current[i] - dt * 40);
           } else {
             ghostHpRef.current[i] = targetHp;
           }
@@ -573,7 +615,7 @@ export default function App() {
           hudSyncAccum = 0;
           prevPhaseForHud = state.phase;
           const [p1Name, p2Name] = getPlayerLabels();
-          setHud(buildHudSnapshot(state, ghostHpRef.current, p1Name, p2Name));
+          setHud(buildHudSnapshot(state, ghostHpRef.current, p1Name, p2Name, modeRef.current === 'online' ? pingMsRef.current : null));
         }
       } else if (currentScreen === 'title') {
         staticRenderedScreen = null;
@@ -612,14 +654,29 @@ export default function App() {
     (chosenP1 = p1Id, chosenP2 = p2Id, mult = hpMultiplier) => {
       soundEngine.unlock();
       soundEngine.playClick();
-      const fresh = createMatchState(chosenP1, chosenP2, mult);
+      const extra2v2: [FighterId, FighterId] | undefined =
+        modeRef.current === '2v2'
+          ? [
+              FIGHTER_ROSTER[(FIGHTER_ROSTER.findIndex((f) => f.id === chosenP1) + 2) % FIGHTER_ROSTER.length].id,
+              FIGHTER_ROSTER[(FIGHTER_ROSTER.findIndex((f) => f.id === chosenP2) + 3) % FIGHTER_ROSTER.length].id,
+            ]
+          : undefined;
+      const fresh = createMatchState(chosenP1, chosenP2, mult, extra2v2);
       matchRef.current = fresh;
       aiBrainRef.current = createBotBrain();
+      aiBrain2Ref.current = createBotBrain();
+      aiBrain3Ref.current = createBotBrain();
       particlesRef.current.clear();
-      ghostHpRef.current = [fresh.fighters[0].maxHp, fresh.fighters[1].maxHp];
+      const is2v2 = fresh.fighters.length >= 4;
+      ghostHpRef.current = is2v2
+        ? [
+            fresh.fighters[0].maxHp + fresh.fighters[2].maxHp,
+            fresh.fighters[1].maxHp + fresh.fighters[3].maxHp,
+          ]
+        : [fresh.fighters[0].maxHp, fresh.fighters[1].maxHp];
       setEndSummary(null);
       const [n1, n2] = getPlayerLabels();
-      setHud(buildHudSnapshot(fresh, ghostHpRef.current, n1, n2));
+      setHud(buildHudSnapshot(fresh, ghostHpRef.current, n1, n2, null));
       setScreen('playing');
       window.setTimeout(() => canvasRef.current?.focus(), 20);
     },
@@ -665,7 +722,7 @@ export default function App() {
   }, []);
 
   const handleCreateRoom = useCallback(
-    async (playerName: string) => {
+    async (playerName: string, teamSize: 1 | 2 = 1) => {
       soundEngine.unlock();
       soundEngine.playClick();
       setLobbyConnecting(true);
@@ -673,7 +730,7 @@ export default function App() {
       try {
         const sock = ensureSocket();
         await sock.connect();
-        sock.send({ type: 'create_room', playerName });
+        sock.send({ type: 'create_room', playerName, teamSize });
       } catch (err) {
         setLobbyConnecting(false);
         setLobbyError(err instanceof Error ? err.message : 'Không thể tạo phòng.');
@@ -767,6 +824,13 @@ export default function App() {
             soundEngine.unlock();
             soundEngine.playClick();
             setMode('ai');
+            setActivePickSlot(0);
+            setScreen('select');
+          }}
+          onStart2v2AI={() => {
+            soundEngine.unlock();
+            soundEngine.playClick();
+            setMode('2v2');
             setActivePickSlot(0);
             setScreen('select');
           }}

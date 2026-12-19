@@ -273,26 +273,33 @@ function drawArenaFloor(ctx: CanvasRenderingContext2D, timeSec: number): void {
     ctx.lineTo(plat.x + plat.w - 22, GROUND_Y);
     ctx.stroke();
 
-    // Platform deck body
-    ctx.fillStyle = '#1E293B';
-    ctx.strokeStyle = '#0F172A';
-    ctx.lineWidth = 3.5;
-    drawRoundedRect(ctx, plat.x, plat.y, plat.w, 22, 8);
+    // Clean beveled minimalist platform deck with glowing trim & rivets (NO text!)
+    ctx.fillStyle = '#0F172A';
+    ctx.strokeStyle = '#334155';
+    ctx.lineWidth = 2.5;
+    drawRoundedRect(ctx, plat.x, plat.y + 4, plat.w, 20, 9);
     ctx.fill();
     ctx.stroke();
 
-    // Bright glowing top lip (signals jumpable surface clearly!)
-    const lipColor = plat.y < 360 ? '#F43F5E' : '#38BDF8';
+    ctx.fillStyle = '#1E293B';
+    ctx.strokeStyle = '#090D16';
+    ctx.lineWidth = 3;
+    drawRoundedRect(ctx, plat.x, plat.y, plat.w, 18, 8);
+    ctx.fill();
+    ctx.stroke();
+
+    // Bright glowing top landing strip
+    const lipColor = plat.y < 360 ? '#FBBF24' : '#38BDF8';
     ctx.fillStyle = lipColor;
-    drawRoundedRect(ctx, plat.x + 2, plat.y + 1, plat.w - 4, 7, 4);
+    drawRoundedRect(ctx, plat.x + 3, plat.y + 1, plat.w - 6, 5.5, 3);
     ctx.fill();
 
-    // Platform comic tag
-    if (plat.label) {
-      ctx.fillStyle = '#E2E8F0';
-      ctx.font = '800 11px "Barlow Condensed", sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillText(plat.label, plat.x + plat.w * 0.5, plat.y + 17);
+    // Metallic corner rivets for polished arcade feel
+    ctx.fillStyle = '#64748B';
+    for (let rx = plat.x + 14; rx <= plat.x + plat.w - 14; rx += 32) {
+      ctx.beginPath();
+      ctx.arc(rx, plat.y + 12, 2.2, 0, Math.PI * 2);
+      ctx.fill();
     }
     ctx.restore();
   }
@@ -440,6 +447,7 @@ function drawFighterBody(
     squashX: number;
     squashY: number;
     actionProgress: number;
+    comboStep?: number;
   }
 ): void {
   const spec = getFighterSpec(fighterId);
@@ -644,15 +652,48 @@ function drawFighterBody(
     ctx.quadraticCurveTo(28, hipY + 12, -10, hipY + 16);
     ctx.stroke();
   } else {
+    const isHighKick = opts.action === 'attack' && opts.comboStep === 2;
     drawLeg(-7, -stride, opts.action === 'jump' ? 8 : Math.max(0, -stride * 0.25));
-    drawLeg(7, stride, opts.action === 'jump' ? 4 : Math.max(0, stride * 0.25));
+    if (isHighKick) {
+      // Dramatic HIGH KICK ("chân đá lên!") with glowing crescent smear!
+      const kickSwing = Math.sin(opts.actionProgress * Math.PI);
+      const kx = 10 + kickSwing * 46;
+      const ky = -16 - kickSwing * 68;
+      ctx.strokeStyle = '#1E293B';
+      ctx.lineWidth = isChubby ? 13 : isMuscular ? 12 : 10.5;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(7, hipY);
+      ctx.lineTo(kx, ky);
+      ctx.stroke();
+      ctx.fillStyle = fighterId === 'chanh_tho' ? '#FFFFFF' : '#111827';
+      ctx.strokeStyle = '#0F172A';
+      ctx.lineWidth = 2.2;
+      drawRoundedRect(ctx, kx - 8, ky - 8, 24, 12, 5);
+      ctx.fill();
+      ctx.stroke();
+      // Glowing crescent kick arc
+      ctx.save();
+      ctx.strokeStyle = '#FDE047';
+      ctx.lineWidth = 5;
+      ctx.globalAlpha = 0.8 * kickSwing;
+      ctx.beginPath();
+      ctx.arc(8, hipY - 10, 56, -1.15, 0.25);
+      ctx.stroke();
+      ctx.restore();
+    } else {
+      drawLeg(7, stride, opts.action === 'jump' ? 4 : Math.max(0, stride * 0.25));
+    }
   }
 
-  // Back Arm
-  const punchReach =
-    opts.action === 'attack' || opts.action === 'skill1'
-      ? Math.sin(opts.actionProgress * Math.PI) * 28
-      : 0;
+  // 3-hit Normal Attack distinction:
+  // comboStep === 0 -> Left (Back) Arm punches!
+  // comboStep === 1 -> Right (Front) Arm punches!
+  // comboStep === 2 -> High Kick (drawn above!)
+  const isLeftPunch = opts.action === 'attack' && (opts.comboStep ?? 0) === 0;
+  const isRightPunch = (opts.action === 'attack' && opts.comboStep === 1) || opts.action === 'skill1';
+  const leftPunchReach = isLeftPunch ? Math.sin(opts.actionProgress * Math.PI) * 44 : 0;
+  const punchReach = isRightPunch ? Math.sin(opts.actionProgress * Math.PI) * 42 : 0;
 
   ctx.save();
   ctx.translate(-torsoW * 0.36, hipY - torsoH + 10);
@@ -676,10 +717,19 @@ function drawFighterBody(
     ctx.lineTo(-22, 22);
   } else if (opts.specialForm === 'aerobics') {
     ctx.lineTo(-24, -16);
+  } else if (isLeftPunch) {
+    ctx.lineTo(18 + leftPunchReach, 4);
   } else {
-    ctx.lineTo(-10 - punchReach * 0.3, 24);
+    ctx.lineTo(-10 - punchReach * 0.15, 24);
   }
   ctx.stroke();
+  if (isLeftPunch && leftPunchReach > 10) {
+    ctx.strokeStyle = '#38BDF8';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.arc(22 + leftPunchReach, 4, 10, -1.0, 1.0);
+    ctx.stroke();
+  }
   ctx.restore();
 
   // BOSCH TGA Uniform Polo Torso
@@ -1255,6 +1305,29 @@ function drawFighterBody(
     ctx.restore();
   }
 
+  // Subtle owner/team identification halo & tag on every projectile so combat is NEVER confusing!
+  const pTeam = p.ownerTeam ?? (p.ownerSlot % 2 === 0 ? 0 : 1);
+  const teamColor = pTeam === 0 ? '#38BDF8' : '#FB7185';
+  ctx.save();
+  ctx.strokeStyle = teamColor;
+  ctx.lineWidth = 2.5;
+  ctx.globalAlpha = 0.72;
+  ctx.setLineDash([6, 4]);
+  ctx.beginPath();
+  ctx.arc(0, 0, Math.min(54, Math.max(22, p.radius * 0.92)), 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.globalAlpha = 0.95;
+  ctx.fillStyle = teamColor;
+  drawRoundedRect(ctx, -14, -p.radius - 22, 28, 15, 5);
+  ctx.fill();
+  ctx.fillStyle = '#071117';
+  ctx.font = '900 10px "JetBrains Mono", monospace';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(`P${p.ownerSlot + 1}`, 0, -p.radius - 14.5);
+  ctx.restore();
+
   ctx.restore();
 }
 
@@ -1544,6 +1617,23 @@ function drawProjectile(ctx: CanvasRenderingContext2D, p: ProjectileState, timeS
       }
       break;
     }
+    case 'boss_question': {
+      // James Jesp's Guard-Breaking Red KPI Folder Wave!
+      const w = 156;
+      const h = 44;
+      ctx.fillStyle = '#991B1B';
+      ctx.strokeStyle = '#FDE047';
+      ctx.lineWidth = 3.5;
+      drawRoundedRect(ctx, -w / 2, -h / 2, w, h, 8);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#FEF08A';
+      ctx.font = '800 15px "Barlow Condensed", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(p.label ?? 'TĂNG LƯƠNG CHƯA?', 0, 1);
+      break;
+    }
     case 'lie_bubble':
     case 'lie_tornado': {
       const w = p.kind === 'lie_tornado' ? 168 : 138;
@@ -1714,6 +1804,29 @@ function drawProjectile(ctx: CanvasRenderingContext2D, p: ProjectileState, timeS
       break;
     }
   }
+  // Subtle owner/team identification halo & tag on every projectile so combat is NEVER confusing!
+  const pTeam = p.ownerTeam ?? (p.ownerSlot % 2 === 0 ? 0 : 1);
+  const teamColor = pTeam === 0 ? '#38BDF8' : '#FB7185';
+  ctx.save();
+  ctx.strokeStyle = teamColor;
+  ctx.lineWidth = 2.5;
+  ctx.globalAlpha = 0.72;
+  ctx.setLineDash([6, 4]);
+  ctx.beginPath();
+  ctx.arc(0, 0, Math.min(54, Math.max(22, p.radius * 0.92)), 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.globalAlpha = 0.95;
+  ctx.fillStyle = teamColor;
+  drawRoundedRect(ctx, -14, -p.radius - 22, 28, 15, 5);
+  ctx.fill();
+  ctx.fillStyle = '#071117';
+  ctx.font = '900 10px "JetBrains Mono", monospace';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(`P${p.ownerSlot + 1}`, 0, -p.radius - 14.5);
+  ctx.restore();
+
   ctx.restore();
 }
 
@@ -1728,10 +1841,13 @@ export function renderMatchFrame(
 ): void {
   preloadStageAssets();
 
-  const f0 = state.fighters[0];
-  const f1 = state.fighters[1];
-  const midX = (f0.x + f1.x) * 0.5;
-  const separation = Math.abs(f1.x - f0.x);
+  // Compute camera center & spread across ALL living fighters (supports 1v1 and 2v2 cleanly!)
+  const living = state.fighters.filter((f) => f.action !== 'ko');
+  const camList = living.length > 0 ? living : state.fighters;
+  const minX = Math.min(...camList.map((f) => f.x));
+  const maxX = Math.max(...camList.map((f) => f.x));
+  const midX = (minX + maxX) * 0.5;
+  const separation = maxX - minX;
 
   // Dynamic fighting camera zoom & framing (handles portrait AND rotated landscape phones cleanly)
   const isPortrait = width < height;
@@ -1771,14 +1887,23 @@ export function renderMatchFrame(
 
   drawArenaFloor(ctx, timeSec);
 
-  // Contact drop shadows under fighters
+  // Ground Team Ring + Contact Drop Shadow under each fighter (instant visual clarity!)
   for (const f of state.fighters) {
+    const fTeam = f.team ?? (f.slot % 2 === 0 ? 0 : 1);
+    const tColor = fTeam === 0 ? '#38BDF8' : '#FB7185';
     const heightAboveGround = Math.max(0, GROUND_Y - f.y);
     const shadowScale = Math.max(0.35, 1 - heightAboveGround / 380);
     ctx.fillStyle = 'rgba(0, 0, 0, 0.42)';
     ctx.beginPath();
-    ctx.ellipse(f.x, GROUND_Y + 4, 34 * shadowScale, 9 * shadowScale, 0, 0, Math.PI * 2);
+    ctx.ellipse(f.x, GROUND_Y + 4, 38 * shadowScale, 10 * shadowScale, 0, 0, Math.PI * 2);
     ctx.fill();
+    ctx.strokeStyle = tColor;
+    ctx.lineWidth = 3;
+    ctx.globalAlpha = 0.72 * shadowScale;
+    ctx.beginPath();
+    ctx.ellipse(f.x, GROUND_Y + 4, 42 * shadowScale, 12 * shadowScale, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.globalAlpha = 1;
   }
 
   // Render Fighters (with sleek motion afterimage during dash/sprint/ult!)
@@ -1805,6 +1930,7 @@ export function renderMatchFrame(
         squashX: f.squashX,
         squashY: f.squashY,
         actionProgress: progress,
+        comboStep: f.comboStep,
       });
       ctx.restore();
     }
@@ -1826,18 +1952,28 @@ export function renderMatchFrame(
       squashX: f.squashX,
       squashY: f.squashY,
       actionProgress: progress,
+      comboStep: f.comboStep,
     });
     ctx.restore();
 
     if (!renderOpts?.hideCallouts) {
-      // Crisp P1 / P2 indicator arrow above fighter
-      const tagY = f.y - 142 * getFighterSpec(f.fighterId).heightScale;
+      // Crisp Team-colored P1 / P2 / P3 / P4 badge above fighter
+      const fTeam = f.team ?? (f.slot % 2 === 0 ? 0 : 1);
+      const tColor = fTeam === 0 ? '#0EA5E9' : '#F43F5E';
+      const tagY = f.y - 166 * getFighterSpec(f.fighterId).heightScale;
       ctx.save();
-      ctx.fillStyle = f.slot === 0 ? '#0EA5E9' : '#EF4444';
+      ctx.fillStyle = tColor;
+      drawRoundedRect(ctx, f.x - 16, tagY - 16, 32, 16, 6);
+      ctx.fill();
+      ctx.fillStyle = '#FFFFFF';
+      ctx.font = '800 11px "JetBrains Mono", monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(`P${f.slot + 1}`, f.x, tagY - 8);
       ctx.beginPath();
-      ctx.moveTo(f.x, tagY + 8);
-      ctx.lineTo(f.x - 7, tagY - 2);
-      ctx.lineTo(f.x + 7, tagY - 2);
+      ctx.moveTo(f.x, tagY + 6);
+      ctx.lineTo(f.x - 6, tagY);
+      ctx.lineTo(f.x + 6, tagY);
       ctx.closePath();
       ctx.fill();
       ctx.restore();
@@ -1852,24 +1988,52 @@ export function renderMatchFrame(
   // Render Particles
   particles.render(ctx);
 
-  // Render Comic Callouts ("BÙM!", "THÚI QUÁ!", "NÓI XẠO!")
+  // Render crisp pill-backed Comic Callouts (clean & readable, never visual clutter!)
   if (!renderOpts?.hideCallouts) {
     for (const c of state.callouts) {
-      const alpha = Math.min(1, c.ttl / Math.min(0.35, c.maxTtl));
+      const alpha = Math.min(1, c.ttl / Math.min(0.32, c.maxTtl));
       ctx.save();
       ctx.globalAlpha = alpha;
       ctx.translate(c.x, c.y);
-      ctx.scale(c.scale, c.scale);
-      ctx.font = '800 26px "Barlow Condensed", sans-serif';
-      ctx.textAlign = 'center';
-      ctx.lineWidth = 6;
-      ctx.strokeStyle = '#090D16';
-      ctx.strokeText(c.text, 0, 0);
+      ctx.scale(Math.min(1.15, c.scale), Math.min(1.15, c.scale));
+      ctx.font = '800 20px "Barlow Condensed", sans-serif';
+      const tw = ctx.measureText(c.text).width;
+      ctx.fillStyle = 'rgba(7, 17, 23, 0.78)';
+      drawRoundedRect(ctx, -tw / 2 - 10, -16, tw + 20, 26, 8);
+      ctx.fill();
+      ctx.strokeStyle = c.color;
+      ctx.lineWidth = 2;
+      ctx.stroke();
       ctx.fillStyle = c.color;
-      ctx.fillText(c.text, 0, 0);
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(c.text, 0, -2.5);
       ctx.restore();
     }
   }
+
+  // Subtle owner/team identification halo & tag on every projectile so combat is NEVER confusing!
+  const pTeam = p.ownerTeam ?? (p.ownerSlot % 2 === 0 ? 0 : 1);
+  const teamColor = pTeam === 0 ? '#38BDF8' : '#FB7185';
+  ctx.save();
+  ctx.strokeStyle = teamColor;
+  ctx.lineWidth = 2.5;
+  ctx.globalAlpha = 0.72;
+  ctx.setLineDash([6, 4]);
+  ctx.beginPath();
+  ctx.arc(0, 0, Math.min(54, Math.max(22, p.radius * 0.92)), 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.globalAlpha = 0.95;
+  ctx.fillStyle = teamColor;
+  drawRoundedRect(ctx, -14, -p.radius - 22, 28, 15, 5);
+  ctx.fill();
+  ctx.fillStyle = '#071117';
+  ctx.font = '900 10px "JetBrains Mono", monospace';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(`P${p.ownerSlot + 1}`, 0, -p.radius - 14.5);
+  ctx.restore();
 
   ctx.restore();
 }
@@ -2044,6 +2208,29 @@ export function renderTitleIntroFrame(
   ctx.fillText('ỌE! THÚI QUÁ!', tireX, -138 + Math.sin(timeSec * 12) * 5);
   ctx.restore();
 
+  // Subtle owner/team identification halo & tag on every projectile so combat is NEVER confusing!
+  const pTeam = p.ownerTeam ?? (p.ownerSlot % 2 === 0 ? 0 : 1);
+  const teamColor = pTeam === 0 ? '#38BDF8' : '#FB7185';
+  ctx.save();
+  ctx.strokeStyle = teamColor;
+  ctx.lineWidth = 2.5;
+  ctx.globalAlpha = 0.72;
+  ctx.setLineDash([6, 4]);
+  ctx.beginPath();
+  ctx.arc(0, 0, Math.min(54, Math.max(22, p.radius * 0.92)), 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.globalAlpha = 0.95;
+  ctx.fillStyle = teamColor;
+  drawRoundedRect(ctx, -14, -p.radius - 22, 28, 15, 5);
+  ctx.fill();
+  ctx.fillStyle = '#071117';
+  ctx.font = '900 10px "JetBrains Mono", monospace';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(`P${p.ownerSlot + 1}`, 0, -p.radius - 14.5);
+  ctx.restore();
+
   ctx.restore();
 }
 
@@ -2096,5 +2283,28 @@ export function renderFighterPortrait(
     squashY: 1,
     actionProgress: 0,
   });
+  // Subtle owner/team identification halo & tag on every projectile so combat is NEVER confusing!
+  const pTeam = p.ownerTeam ?? (p.ownerSlot % 2 === 0 ? 0 : 1);
+  const teamColor = pTeam === 0 ? '#38BDF8' : '#FB7185';
+  ctx.save();
+  ctx.strokeStyle = teamColor;
+  ctx.lineWidth = 2.5;
+  ctx.globalAlpha = 0.72;
+  ctx.setLineDash([6, 4]);
+  ctx.beginPath();
+  ctx.arc(0, 0, Math.min(54, Math.max(22, p.radius * 0.92)), 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.globalAlpha = 0.95;
+  ctx.fillStyle = teamColor;
+  drawRoundedRect(ctx, -14, -p.radius - 22, 28, 15, 5);
+  ctx.fill();
+  ctx.fillStyle = '#071117';
+  ctx.font = '900 10px "JetBrains Mono", monospace';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(`P${p.ownerSlot + 1}`, 0, -p.radius - 14.5);
+  ctx.restore();
+
   ctx.restore();
 }

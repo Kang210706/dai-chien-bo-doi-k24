@@ -18,7 +18,7 @@ interface OnlineLobbyModalProps {
   room: RoomSnapshot | null;
   connecting: boolean;
   error: string | null;
-  onCreateRoom: (playerName: string) => void;
+  onCreateRoom: (playerName: string, teamSize: 1 | 2) => void;
   onJoinRoom: (code: string, playerName: string) => void;
   onBack: () => void;
 }
@@ -60,6 +60,7 @@ export function OnlineLobbyModal({
   onBack,
 }: OnlineLobbyModalProps) {
   const [playerName, setPlayerName] = useState('Chiến thần K24');
+  const [teamSize, setTeamSize] = useState<1 | 2>(1);
   const [codeInput, setCodeInput] = useState(initialCode);
   const [copiedType, setCopiedType] = useState<'code' | 'link' | 'fail' | null>(null);
   const [inviteStatus, setInviteStatus] = useState<'checking' | 'found' | 'missing' | null>(
@@ -232,8 +233,24 @@ export function OnlineLobbyModal({
             <div className="flex items-center justify-center gap-2.5 py-2 text-xs sm:text-sm text-slate-200">
               <Loader2 className="w-5 h-5 animate-spin text-[#67C7C0] shrink-0" />
               <span>
-                Đang chờ đối thủ vào phòng <strong className="font-mono-tabular text-white">{room.code}</strong>...
+                Đang chờ đủ người ({room.players.filter(Boolean).length}/{(room.teamSize ?? 1) * 2}) vào phòng{' '}
+                <strong className="font-mono-tabular text-white">{room.code}</strong>...
               </span>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              {room.players.map((p, idx) => (
+                <div
+                  key={idx}
+                  className={`rounded-lg px-3 py-2 text-xs font-bold border ${
+                    idx % 2 === 0
+                      ? 'bg-sky-950/50 border-sky-500/40 text-sky-200'
+                      : 'bg-rose-950/50 border-rose-500/40 text-rose-200'
+                  }`}
+                >
+                  P{idx + 1} ({idx % 2 === 0 ? 'Xanh' : 'Đỏ'}):{' '}
+                  <span className="text-white">{p ? p.name : 'Đang chờ...'}</span>
+                </div>
+              ))}
             </div>
           </div>
         ) : (
@@ -256,10 +273,35 @@ export function OnlineLobbyModal({
               />
             </div>
 
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => setTeamSize(1)}
+                className={`min-h-[42px] rounded-xl font-bold text-sm border transition-all cursor-pointer ${
+                  teamSize === 1
+                    ? 'bg-[#3E9E98] border-teal-200 text-[#051419]'
+                    : 'bg-[#09161D] border-slate-700 text-slate-300'
+                }`}
+              >
+                Solo 1vs1 (2 người)
+              </button>
+              <button
+                type="button"
+                onClick={() => setTeamSize(2)}
+                className={`min-h-[42px] rounded-xl font-bold text-sm border transition-all cursor-pointer ${
+                  teamSize === 2
+                    ? 'bg-amber-500 border-amber-200 text-[#1C1917]'
+                    : 'bg-[#09161D] border-slate-700 text-slate-300'
+                }`}
+              >
+                Đấu 2vs2 (4 người)
+              </button>
+            </div>
+
             <button
               type="button"
               disabled={connecting}
-              onClick={() => onCreateRoom(playerName)}
+              onClick={() => onCreateRoom(playerName, teamSize)}
               className="w-full min-h-[52px] px-5 py-3 rounded-xl bg-[#E11D48] hover:bg-[#BE123C] disabled:opacity-60 text-white font-bold text-base flex items-center justify-center gap-2.5 cursor-pointer shadow-lg shadow-rose-950/40"
             >
               {connecting ? <Loader2 className="w-5 h-5 animate-spin" /> : <PlusCircle className="w-5 h-5" />}

@@ -27,9 +27,9 @@ export interface ArenaPlatform {
 }
 
 export const ARENA_PLATFORMS: ArenaPlatform[] = [
-  { x: 185, y: 425, w: 230, label: 'KỆ TRÁI' },
-  { x: 865, y: 425, w: 230, label: 'KỆ PHẢI' },
-  { x: 515, y: 318, w: 250, label: 'CẦU CAO' },
+  { x: 185, y: 425, w: 230 },
+  { x: 865, y: 425, w: 230 },
+  { x: 515, y: 318, w: 250 },
 ];
 
 export const BOUNCE_PADS = [
@@ -51,17 +51,43 @@ export function emptyInput(): InputState {
   };
 }
 
-function createFighterState(slot: 0 | 1, fighterId: FighterId, hpMultiplier = 1): FighterState {
+function teamOf(slot: number): 0 | 1 {
+  return slot % 2 === 0 ? 0 : 1;
+}
+
+function getLivingNearestOpponent(state: MatchState, self: FighterState): FighterState {
+  const myTeam = self.team ?? teamOf(self.slot);
+  let best: FighterState | null = null;
+  let bestDist = Infinity;
+  for (const f of state.fighters) {
+    const t = f.team ?? teamOf(f.slot);
+    if (t === myTeam || f.action === 'ko') continue;
+    const d = Math.abs(f.x - self.x) + Math.abs(f.y - self.y) * 0.4;
+    if (d < bestDist) {
+      bestDist = d;
+      best = f;
+    }
+  }
+  return best ?? state.fighters.find((f) => (f.team ?? teamOf(f.slot)) !== myTeam) ?? self;
+}
+
+function createFighterState(slot: number, fighterId: FighterId, hpMultiplier = 1, teamSize: 1 | 2 = 1): FighterState {
   const spec = getFighterSpec(fighterId);
   const scaledHp = Math.max(40, Math.round(spec.maxHp * clamp(hpMultiplier, 0.5, 5)));
+  const team = teamOf(slot);
+  const spawnX =
+    teamSize === 2
+      ? slot === 0 ? 250 : slot === 2 ? 430 : slot === 1 ? 850 : 1030
+      : slot === 0 ? 340 : 940;
   return {
     slot,
+    team,
     fighterId,
-    x: slot === 0 ? 340 : 940,
+    x: spawnX,
     y: GROUND_Y,
     vx: 0,
     vy: 0,
-    facing: slot === 0 ? 1 : -1,
+    facing: team === 0 ? 1 : -1,
     grounded: true,
     hp: scaledHp,
     maxHp: scaledHp,
@@ -74,6 +100,7 @@ function createFighterState(slot: 0 | 1, fighterId: FighterId, hpMultiplier = 1)
     comboStep: 0,
     comboCount: 0,
     comboResetTimer: 0,
+    comboChainResetTimer: 0,
     cdSkill1: 0,
     cdSkill2: 0,
     cdDash: 0,
@@ -101,8 +128,22 @@ function createFighterState(slot: 0 | 1, fighterId: FighterId, hpMultiplier = 1)
   };
 }
 
-export function createMatchState(p1Id: FighterId, p2Id: FighterId, hpMultiplier = 1): MatchState {
+export function createMatchState(
+  p1Id: FighterId,
+  p2Id: FighterId,
+  hpMultiplier = 1,
+  extra2v2Ids?: [FighterId, FighterId]
+): MatchState {
   const mult = clamp(hpMultiplier, 0.5, 5);
+  const teamSize: 1 | 2 = extra2v2Ids ? 2 : 1;
+  const fighters = extra2v2Ids
+    ? [
+        createFighterState(0, p1Id, mult, 2),
+        createFighterState(1, p2Id, mult, 2),
+        createFighterState(2, extra2v2Ids[0], mult, 2),
+        createFighterState(3, extra2v2Ids[1], mult, 2),
+      ]
+    : [createFighterState(0, p1Id, mult, 1), createFighterState(1, p2Id, mult, 1)];
   return {
     tick: 0,
     round: 1,
@@ -120,7 +161,8 @@ export function createMatchState(p1Id: FighterId, p2Id: FighterId, hpMultiplier 
     winnerSlot: null,
     roundWinnerSlot: null,
     hpMultiplier: mult,
-    fighters: [createFighterState(0, p1Id, mult), createFighterState(1, p2Id, mult)],
+    teamSize,
+    fighters,
     projectiles: [],
     callouts: [],
     events: [],
@@ -132,13 +174,14 @@ export function createMatchState(p1Id: FighterId, p2Id: FighterId, hpMultiplier 
 
 export function resetForNextRound(state: MatchState): void {
   const mult = state.hpMultiplier ?? 1;
-  const p1PrevEnergy = Math.min(40, Math.round(state.fighters[0].energy * 0.45));
-  const p2PrevEnergy = Math.min(40, Math.round(state.fighters[1].energy * 0.45));
-  const f0 = createFighterState(0, state.fighters[0].fighterId, mult);
-  const f1 = createFighterState(1, state.fighters[1].fighterId, mult);
-  f0.energy = Math.max(25, p1PrevEnergy);
-  f1.energy = Math.max(25, p2PrevEnergy);
-  state.fighters = [f0, f1];
+  const teamSize: 1 | 2 = state.fighters.length >= 4 ? 2 : 1;
+  const nextFighters = state.fighters.map((oldF, idx) => {
+    const prevEnergy = Math.min(40, Math.round(oldF.energy * 0.45));
+    const nf = createFighterState(idx, oldF.fighterId, mult, teamSize);
+    nf.energy = Math.max(25, prevEnergy);
+    return nf;
+  });
+  state.fighters = nextFighters;
   state.projectiles = [];
   state.callouts = [];
   state.roundTimer = ROUND_DURATION;
@@ -156,7 +199,7 @@ function emitEvent(
   type: MatchEventType,
   x: number,
   y: number,
-  slot?: 0 | 1,
+  slot?: number,
   color?: string,
   intensity = 1
 ): void {
@@ -180,7 +223,7 @@ function addCallout(
   ttl = 1.15,
   scale = 1
 ): void {
-  if (state.callouts.length >= 16) {
+  if (state.callouts.length >= 5) {
     state.callouts.shift();
   }
   const c: ComicCallout = {
@@ -218,20 +261,24 @@ function clamp(v: number, min: number, max: number): number {
 
 function applyDamage(
   state: MatchState,
-  attackerSlot: 0 | 1,
+  attackerSlot: number,
   defender: FighterState,
   rawDamage: number,
   knockbackX: number,
   knockbackY: number,
   heavy = false,
-  extra?: { slow?: number; confuse?: number; hypnotize?: number; callout?: string; color?: string }
+  extra?: { slow?: number; confuse?: number; hypnotize?: number; guardBreak?: boolean; callout?: string; color?: string }
 ): boolean {
   if (defender.action === 'ko' || state.phase !== 'fighting') return false;
   if (defender.invulnTimer > 0) return false;
 
-  const attacker = state.fighters[attackerSlot];
-  const isBlocking = defender.action === 'block' && defender.grounded;
-  const hasArmor = defender.armorTimer > 0;
+  const attacker = state.fighters[attackerSlot] ?? state.fighters[0];
+  const atkTeam = attacker.team ?? teamOf(attackerSlot);
+  const defTeam = defender.team ?? teamOf(defender.slot);
+  if (atkTeam === defTeam) return false;
+
+  const isBlocking = defender.action === 'block' && defender.grounded && !extra?.guardBreak;
+  const hasArmor = defender.armorTimer > 0 && !extra?.guardBreak;
 
   let finalDamage = Math.round(rawDamage);
   if (isBlocking) {
@@ -241,22 +288,22 @@ function applyDamage(
       defender.energy = clamp(defender.energy + 14, 0, defender.maxEnergy);
       defender.vx = Math.sign(knockbackX || attacker.facing) * 70;
       attacker.vx = -Math.sign(knockbackX || attacker.facing) * 140;
-      state.hitstopTimer = Math.max(state.hitstopTimer, 0.065);
-      state.shakeTrauma = clamp(state.shakeTrauma + 0.28, 0, 1);
+      state.hitstopTimer = Math.max(state.hitstopTimer, 0.04);
+      state.shakeTrauma = clamp(state.shakeTrauma + 0.25, 0, 1);
       emitEvent(state, 'reflect', defender.x, defender.y - 78, defender.slot, '#38BDF8', 1.25);
-      addCallout(state, defender.x, defender.y - 155, 'CHẶN HOÀN HẢO!', '#38BDF8', 0.95, 1.15);
+      addCallout(state, defender.x, defender.y - 155, 'CHẶN!', '#38BDF8', 0.8, 1.05);
       return true;
     }
     finalDamage = Math.max(1, Math.round(rawDamage * 0.28));
     defender.vx = Math.sign(knockbackX || attacker.facing) * Math.min(220, Math.abs(knockbackX) * 0.35);
     defender.energy = clamp(defender.energy + 6, 0, defender.maxEnergy);
     attacker.energy = clamp(attacker.energy + 4, 0, attacker.maxEnergy);
-    state.hitstopTimer = Math.max(state.hitstopTimer, 0.035);
+    state.hitstopTimer = Math.max(state.hitstopTimer, 0.025);
     emitEvent(state, 'block', defender.x, defender.y - 75, defender.slot, '#38BDF8', 0.8);
-    addCallout(state, defender.x, defender.y - 140, 'ĐỠ ĐÒN!', '#38BDF8', 0.7, 0.9);
+    addCallout(state, defender.x, defender.y - 140, 'ĐỠ!', '#38BDF8', 0.6, 0.9);
   } else {
     defender.hp = Math.max(0, defender.hp - finalDamage);
-    state.damageDealt[attackerSlot] += finalDamage;
+    state.damageDealt[atkTeam] += finalDamage;
     if (attacker.action !== 'ult') {
       attacker.energy = clamp(attacker.energy + (heavy ? 12 : 8), 0, attacker.maxEnergy);
     }
@@ -264,8 +311,8 @@ function applyDamage(
 
     attacker.comboCount += 1;
     attacker.comboResetTimer = 1.85;
-    if (attacker.comboCount > state.maxCombo[attackerSlot]) {
-      state.maxCombo[attackerSlot] = attacker.comboCount;
+    if (attacker.comboCount > state.maxCombo[atkTeam]) {
+      state.maxCombo[atkTeam] = attacker.comboCount;
     }
 
     defender.hitFlashTimer = 0.09;
@@ -319,14 +366,14 @@ function applyDamage(
   }
 
   defender.hp = Math.max(0, defender.hp - finalDamage);
-  state.damageDealt[attackerSlot] += finalDamage;
+  state.damageDealt[atkTeam] += finalDamage;
   if (defender.hp <= 0) {
     triggerKO(state, attackerSlot, defender);
   }
   return true;
 }
 
-function triggerKO(state: MatchState, winnerSlot: 0 | 1, loser: FighterState): void {
+function triggerKO(state: MatchState, winnerSlot: number, loser: FighterState): void {
   loser.hp = 0;
   loser.action = 'ko';
   loser.actionDuration = 1.6;
@@ -336,21 +383,34 @@ function triggerKO(state: MatchState, winnerSlot: 0 | 1, loser: FighterState): v
   loser.grounded = false;
   loser.specialForm = 'none';
 
-  const winner = state.fighters[winnerSlot];
-  winner.action = 'victory';
-  winner.actionDuration = 2.0;
-  winner.actionTimer = 2.0;
-  winner.vx = 0;
+  emitEvent(state, 'ko', loser.x, loser.y - 80, loser.slot, '#EF4444', 1.6);
+  addCallout(state, loser.x, loser.y - 165, 'K.O.!', '#EF4444', 1.4, 1.35);
+
+  const loserTeam = loser.team ?? teamOf(loser.slot);
+  const loserTeamStillAlive = state.fighters.some(
+    (f) => (f.team ?? teamOf(f.slot)) === loserTeam && f.action !== 'ko' && f.hp > 0
+  );
+  if (loserTeamStillAlive) {
+    return;
+  }
+
+  const winTeam: 0 | 1 = loserTeam === 0 ? 1 : 0;
+  for (const f of state.fighters) {
+    if ((f.team ?? teamOf(f.slot)) === winTeam && f.action !== 'ko') {
+      f.action = 'victory';
+      f.actionDuration = 2.0;
+      f.actionTimer = 2.0;
+      f.vx = 0;
+    }
+  }
 
   state.hitstopTimer = 0.08;
   state.shakeTrauma = 1;
-  state.wins[winnerSlot] += 1;
-  state.roundWinnerSlot = winnerSlot;
+  state.wins[winTeam] += 1;
+  state.roundWinnerSlot = winTeam;
   state.phase = 'round_end';
-  state.phaseTimer = 2.3;
-
-  emitEvent(state, 'ko', loser.x, loser.y - 80, loser.slot, '#EF4444', 1.8);
-  addCallout(state, loser.x, loser.y - 165, 'K.O.!', '#EF4444', 1.8, 1.5);
+  state.phaseTimer = 2.1;
+  void winnerSlot;
 }
 
 function canAct(f: FighterState): boolean {
@@ -366,6 +426,7 @@ function startNormalAttack(state: MatchState, f: FighterState): void {
   // Aerial Jump Slam!
   if (!f.grounded) {
     f.comboStep = 2;
+    f.comboChainResetTimer = 2.0;
     f.action = 'attack';
     f.actionDuration = 0.36;
     f.actionTimer = 0.36;
@@ -378,17 +439,24 @@ function startNormalAttack(state: MatchState, f: FighterState): void {
     return;
   }
 
-  // 3-hit combo chain: Jab (0) -> Cross (1) -> Uppercut Finisher (2)
-  f.comboStep = (f.comboStep + 1) % 3;
+  // Exact 3-hit combo requested:
+  // 0 = Tay trái đấm, 1 = Tay phải đấm, 2 = Chân đá lên!
+  // Resets back to 0 if > 2s since last normal attack.
+  if ((f.comboChainResetTimer ?? 0) <= 0) {
+    f.comboStep = 0;
+  } else {
+    f.comboStep = (f.comboStep + 1) % 3;
+  }
+  f.comboChainResetTimer = 2.0;
   f.action = 'attack';
-  f.actionDuration = f.comboStep === 2 ? 0.38 : f.comboStep === 1 ? 0.3 : 0.24;
+  f.actionDuration = f.comboStep === 2 ? 0.4 : f.comboStep === 1 ? 0.28 : 0.24;
   f.actionTimer = f.actionDuration;
   f.actionHitApplied = false;
-  f.vx = f.facing * (f.comboStep === 2 ? 240 : 150);
-  f.squashX = f.comboStep === 2 ? 1.24 : 1.15;
-  f.squashY = f.comboStep === 2 ? 0.84 : 0.9;
+  f.vx = f.facing * (f.comboStep === 2 ? 250 : f.comboStep === 1 ? 165 : 130);
+  f.squashX = f.comboStep === 2 ? 1.22 : 1.14;
+  f.squashY = f.comboStep === 2 ? 0.84 : 0.92;
   if (f.comboStep === 2) {
-    emitEvent(state, 'dash', f.x + f.facing * 20, f.y - 60, f.slot, '#FBBF24', 0.8);
+    emitEvent(state, 'dash', f.x + f.facing * 20, f.y - 60, f.slot, '#FBBF24', 0.85);
   }
 }
 
@@ -493,28 +561,29 @@ function startSkill1(state: MatchState, f: FighterState, opp: FighterState): voi
       f.actionDuration = 0.42;
       f.actionTimer = 0.42;
       f.vx = 0;
-      const lies = ['TIN CHUẨN 100%!', 'ANH QUEN SẾP!', 'MAI GIÀU TO!', 'UY TÍN LUÔN!'];
-      const chosenLie = lies[state.tick % lies.length];
-      emitEvent(state, 'skill_lie', f.x, f.y - 95, f.slot, '#8B5CF6', 1.05);
-      addCallout(state, f.x, f.y - 155, chosenLie, '#C4B5FD', 1.05);
+      const quangNamPhrases = ['MÔ TÊ RĂNG RỨA?', 'CHI MÔ RỨA BAY?', 'HẾT NƯỚC CHẤM!', 'BẢ NÓI RỨA ĐÓ!'];
+      const chosenPhrase = quangNamPhrases[state.tick % quangNamPhrases.length];
+      emitEvent(state, 'skill_lie', f.x, f.y - 95, f.slot, '#8B5CF6', 1.15);
+      addCallout(state, f.x, f.y - 155, chosenPhrase, '#C4B5FD', 1.0, 1.02);
       spawnProjectile(state, {
         ownerSlot: f.slot,
         kind: 'lie_bubble',
         x: f.x + f.facing * 52,
         y: f.y - 84,
-        vx: f.facing * 520,
-        vy: -40,
-        radius: 34,
+        vx: f.facing * 540,
+        vy: -25,
+        radius: 36,
         damage: 13,
         knockbackX: f.facing * 260,
         knockbackY: -180,
-        ttl: 1.45,
+        ttl: 1.5,
         piercing: false,
         dotInterval: 0,
-        label: chosenLie,
+        label: chosenPhrase,
         color: '#8B5CF6',
         secondaryColor: '#FFFFFF',
-        confuseDuration: 1.8,
+        slowAmount: 1.4,
+        confuseDuration: 1.5,
       });
       break;
     }
@@ -754,14 +823,31 @@ function startSkill2(state: MatchState, f: FighterState, opp: FighterState): voi
       break;
     }
     case 'james_jesp': {
-      f.actionDuration = 0.34;
-      f.actionTimer = 0.34;
-      f.invulnTimer = 0.25;
-      addCallout(state, f.x, f.y - 140, 'ĐÂU CÓ ĐÂU!', '#DDD6FE', 0.9);
-      const targetX = clamp(opp.x - opp.facing * 95, ARENA_LEFT + 20, ARENA_RIGHT - 20);
-      f.x = targetX;
-      f.facing = opp.x >= f.x ? 1 : -1;
-      emitEvent(state, 'skill_lie', f.x, f.y - 80, f.slot, '#A855F7', 1.15);
+      f.actionDuration = 0.42;
+      f.actionTimer = 0.42;
+      f.vx = f.facing * 120;
+      const bossQuestions = ['TĂNG LƯƠNG CHƯA?', 'KPI ĐÂU SẾP?', 'OT TRẢ CHƯA?', 'DUYỆT PHÉP ĐI!'];
+      const q = bossQuestions[state.tick % bossQuestions.length];
+      emitEvent(state, 'skill_lie', f.x, f.y - 82, f.slot, '#DC2626', 1.25);
+      addCallout(state, f.x, f.y - 158, 'SẾP TOÁT MỒ HÔI!', '#FCA5A5', 0.95, 1.05);
+      spawnProjectile(state, {
+        ownerSlot: f.slot,
+        kind: 'boss_question',
+        x: f.x + f.facing * 64,
+        y: f.y - 78,
+        vx: f.facing * 560,
+        vy: 0,
+        radius: 44,
+        damage: 15,
+        knockbackX: f.facing * 430,
+        knockbackY: -240,
+        ttl: 1.0,
+        piercing: true,
+        dotInterval: 0,
+        label: q,
+        color: '#DC2626',
+        secondaryColor: '#FEF08A',
+      });
       break;
     }
     case 'bu_ngao': {
@@ -1021,25 +1107,28 @@ function startUltimate(state: MatchState, f: FighterState): void {
       break;
     }
     case 'james_jesp': {
-      emitEvent(state, 'skill_lie', f.x, f.y - 90, f.slot, '#7C3AED', 1.6);
-      spawnProjectile(state, {
-        ownerSlot: f.slot,
-        kind: 'lie_tornado',
-        x: f.x + f.facing * 80,
-        y: GROUND_Y - 82,
-        vx: f.facing * 390,
-        vy: 0,
-        radius: 86,
-        damage: 11,
-        knockbackX: f.facing * 300,
-        knockbackY: -320,
-        ttl: 2.2,
-        piercing: true,
-        dotInterval: 0.35,
-        label: 'CHÉM GIÓ CẤP 12!',
-        color: '#7C3AED',
-        secondaryColor: '#E9D5FF',
-        confuseDuration: 2.5,
+      emitEvent(state, 'skill_lie', f.x, f.y - 90, f.slot, '#7C3AED', 1.7);
+      const qTexts = ['RĂNG RỨA HẢ SẾP?', 'TĂNG LƯƠNG ĐI!', 'OT ĐÂU SẾP?', 'MÔ TÊ RĂNG RỨA!'];
+      qTexts.forEach((qt, idx) => {
+        spawnProjectile(state, {
+          ownerSlot: f.slot,
+          kind: idx % 2 === 0 ? 'boss_question' : 'lie_tornado',
+          x: f.x + f.facing * (60 + idx * 24),
+          y: GROUND_Y - 76 - (idx % 2) * 26,
+          vx: f.facing * (410 + idx * 65),
+          vy: 0,
+          radius: 56,
+          damage: 10,
+          knockbackX: f.facing * 350,
+          knockbackY: -310,
+          ttl: 1.9,
+          piercing: true,
+          dotInterval: 0,
+          label: qt,
+          color: idx % 2 === 0 ? '#DC2626' : '#7C3AED',
+          secondaryColor: '#FDE047',
+          confuseDuration: 2.0,
+        });
       });
       break;
     }
@@ -1248,6 +1337,13 @@ function stepFighter(
   if (f.comboResetTimer > 0) {
     f.comboResetTimer = Math.max(0, f.comboResetTimer - dt);
     if (f.comboResetTimer === 0) f.comboCount = 0;
+  }
+  // Reset 3-hit normal combo (left punch -> right punch -> high kick) if > 2s idle!
+  if ((f.comboChainResetTimer ?? 0) > 0) {
+    f.comboChainResetTimer = Math.max(0, (f.comboChainResetTimer ?? 0) - dt);
+    if ((f.comboChainResetTimer ?? 0) === 0) {
+      f.comboStep = 0;
+    }
   }
 
   // Smoothly damp squash & stretch back to 1
@@ -1662,9 +1758,15 @@ function stepProjectiles(state: MatchState, dt: number): void {
     }
 
     // Gentle homing curve for charm hearts & hypnosis spirals!
-    const targetSlot: 0 | 1 = p.ownerSlot === 0 ? 1 : 0;
-    const target = state.fighters[targetSlot];
-    if (p.homing && p.ttl > 0.25) {
+    const pTeam = p.ownerTeam ?? teamOf(p.ownerSlot);
+    const livingEnemies = state.fighters.filter(
+      (f) => (f.team ?? teamOf(f.slot)) !== pTeam && f.action !== 'ko'
+    );
+    const target =
+      livingEnemies.sort((a, b) => Math.hypot(a.x - p.x, a.y - p.y) - Math.hypot(b.x - p.x, b.y - p.y))[0] ??
+      state.fighters[p.ownerSlot === 0 ? 1 : 0];
+    const targetSlot = target.slot;
+    if (p.homing && p.ttl > 0.25 && target) {
       const tx = target.x - p.x;
       const ty = target.y - 68 - p.y;
       const dist = Math.hypot(tx, ty) || 1;
@@ -1690,6 +1792,7 @@ function stepProjectiles(state: MatchState, dt: number): void {
       // Lầy Yoga reflection!
       if (target.reflectTimer > 0 && p.kind !== 'fart_cloud' && p.kind !== 'word_mine') {
         p.ownerSlot = targetSlot;
+        p.ownerTeam = target.team ?? teamOf(targetSlot);
         p.vx = -p.vx * 1.15;
         p.hitSlots = [];
         p.ttl = Math.max(p.ttl, 0.9);
@@ -1710,6 +1813,7 @@ function stepProjectiles(state: MatchState, dt: number): void {
         p.hitSlots.push(targetSlot);
         const heavy =
           p.damage >= 14 ||
+          p.kind === 'boss_question' ||
           p.kind === 'word_bomb' ||
           p.kind === 'word_mine' ||
           p.kind === 'mega_scissor' ||
@@ -1719,8 +1823,11 @@ function stepProjectiles(state: MatchState, dt: number): void {
           slow: p.slowAmount,
           confuse: p.confuseDuration,
           hypnotize: p.hypnotizeDuration,
+          guardBreak: p.kind === 'boss_question',
           callout:
-            p.kind === 'cow_charge'
+            p.kind === 'boss_question'
+              ? 'PHÁ GIÁP KPI!'
+              : p.kind === 'cow_charge'
               ? 'BÒ HÚC BAY!'
               : p.kind === 'lottery_ticket'
                 ? 'TRƯỢT VÉ SỐ!'
@@ -1731,7 +1838,7 @@ function stepProjectiles(state: MatchState, dt: number): void {
                 : p.kind === 'word_bomb' || p.kind === 'word_mine'
                   ? 'BÙM!'
                   : p.kind === 'lie_bubble'
-                    ? 'LOẠN PHÍM!'
+                    ? 'NÓI GÌ VẬY?!'
                     : p.kind === 'fangirl_rush'
                       ? 'A~ ĐẸP TRAI QUÁ!'
                       : undefined,
@@ -1784,7 +1891,7 @@ function stepProjectiles(state: MatchState, dt: number): void {
 
 export function stepMatch(
   state: MatchState,
-  inputs: [InputState, InputState],
+  inputs: InputState[],
   rawDt: number
 ): MatchEvent[] {
   const dt = Math.min(Math.max(rawDt, 0), 0.05);
@@ -1815,13 +1922,13 @@ export function stepMatch(
   // Phase machine
   if (state.phase === 'countdown') {
     state.phaseTimer -= dt;
-    // Allow idle animation & gravity settle
-    stepFighter(state, state.fighters[0], state.fighters[1], emptyInput(), dt);
-    stepFighter(state, state.fighters[1], state.fighters[0], emptyInput(), dt);
+    for (const f of state.fighters) {
+      stepFighter(state, f, getLivingNearestOpponent(state, f), emptyInput(), dt);
+    }
     if (state.phaseTimer <= 0) {
       state.phase = 'fighting';
       state.phaseTimer = 0;
-      addCallout(state, ARENA_WIDTH / 2, GROUND_Y - 210, 'CHIẾN!', '#EF4444', 0.9, 1.6);
+      addCallout(state, ARENA_WIDTH / 2, GROUND_Y - 210, 'CHIẾN!', '#EF4444', 0.85, 1.5);
       emitEvent(state, 'round_start', ARENA_WIDTH / 2, GROUND_Y - 140);
     }
     return state.events;
@@ -1829,38 +1936,50 @@ export function stepMatch(
 
   if (state.phase === 'fighting') {
     state.roundTimer = Math.max(0, state.roundTimer - dt);
-    stepFighter(state, state.fighters[0], state.fighters[1], inputs[0], dt);
-    stepFighter(state, state.fighters[1], state.fighters[0], inputs[1], dt);
-    resolveFighterPushApart(state.fighters[0], state.fighters[1]);
+    for (let i = 0; i < state.fighters.length; i++) {
+      const f = state.fighters[i];
+      stepFighter(state, f, getLivingNearestOpponent(state, f), inputs[i] ?? emptyInput(), dt);
+    }
+    for (let i = 0; i < state.fighters.length; i++) {
+      for (let j = i + 1; j < state.fighters.length; j++) {
+        resolveFighterPushApart(state.fighters[i], state.fighters[j]);
+      }
+    }
     stepProjectiles(state, dt);
 
-    // Timeout resolution
+    // Timeout resolution by team HP percentage
     if (state.roundTimer <= 0 && state.phase === 'fighting') {
-      const p0Ratio = state.fighters[0].hp / state.fighters[0].maxHp;
-      const p1Ratio = state.fighters[1].hp / state.fighters[1].maxHp;
-      if (p0Ratio > p1Ratio) {
+      const teamHpRatio = (team: 0 | 1) => {
+        const members = state.fighters.filter((f) => (f.team ?? teamOf(f.slot)) === team);
+        const cur = members.reduce((s, m) => s + m.hp, 0);
+        const max = Math.max(1, members.reduce((s, m) => s + m.maxHp, 0));
+        return cur / max;
+      };
+      const t0 = teamHpRatio(0);
+      const t1 = teamHpRatio(1);
+      if (t0 > t1) {
         state.wins[0] += 1;
         state.roundWinnerSlot = 0;
-        state.fighters[0].action = 'victory';
-      } else if (p1Ratio > p0Ratio) {
+        for (const f of state.fighters) if ((f.team ?? teamOf(f.slot)) === 0) f.action = 'victory';
+      } else if (t1 > t0) {
         state.wins[1] += 1;
         state.roundWinnerSlot = 1;
-        state.fighters[1].action = 'victory';
+        for (const f of state.fighters) if ((f.team ?? teamOf(f.slot)) === 1) f.action = 'victory';
       } else {
         state.roundWinnerSlot = 'draw';
       }
       state.phase = 'round_end';
-      state.phaseTimer = 2.3;
-      addCallout(state, ARENA_WIDTH / 2, GROUND_Y - 200, 'HẾT GIỜ!', '#F59E0B', 1.6, 1.5);
+      state.phaseTimer = 2.1;
+      addCallout(state, ARENA_WIDTH / 2, GROUND_Y - 200, 'HẾT GIỜ!', '#F59E0B', 1.5, 1.4);
     }
     return state.events;
   }
 
   if (state.phase === 'round_end') {
     state.phaseTimer -= dt;
-    // Let KO arc settle
-    stepFighter(state, state.fighters[0], state.fighters[1], emptyInput(), dt);
-    stepFighter(state, state.fighters[1], state.fighters[0], emptyInput(), dt);
+    for (const f of state.fighters) {
+      stepFighter(state, f, getLivingNearestOpponent(state, f), emptyInput(), dt);
+    }
     if (state.phaseTimer <= 0) {
       if (state.wins[0] >= WINS_NEEDED || state.wins[1] >= WINS_NEEDED) {
         state.phase = 'match_end';
@@ -1875,7 +1994,8 @@ export function stepMatch(
   }
 
   // match_end
-  stepFighter(state, state.fighters[0], state.fighters[1], emptyInput(), dt);
-  stepFighter(state, state.fighters[1], state.fighters[0], emptyInput(), dt);
+  for (const f of state.fighters) {
+    stepFighter(state, f, getLivingNearestOpponent(state, f), emptyInput(), dt);
+  }
   return state.events;
 }

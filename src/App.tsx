@@ -131,6 +131,7 @@ export default function App() {
   const touchInputRef = useRef<InputState>(emptyInput());
   const lastSentOnlineInputRef = useRef<InputState>(emptyInput());
   const socketRef = useRef<RoomSocketClient | null>(null);
+  const onlineTargetRef = useRef<MatchState | null>(null);
 
   const [hud, setHud] = useState<HudSnapshot>(() =>
     buildHudSnapshot(
@@ -272,7 +273,32 @@ export default function App() {
         }
         if (msg.type === 'match_state') {
           const prevPhase = matchRef.current.phase;
-          matchRef.current = msg.state;
+          const prevF0 = matchRef.current.fighters[0];
+          const prevF1 = matchRef.current.fighters[1];
+          const mySlot = onlineSlotRef.current;
+
+          onlineTargetRef.current = msg.state;
+
+          // First frame or phase change: snap cleanly
+          if (msg.state.phase !== prevPhase || msg.state.tick <= 2) {
+            matchRef.current = msg.state;
+          } else {
+            // Smooth reconciliation for local player (preserve responsive CSP) & opponent interpolation
+            const nextState = msg.state;
+            for (let i = 0; i < 2; i++) {
+              const prev = i === 0 ? prevF0 : prevF1;
+              const cur = nextState.fighters[i];
+              const driftX = Math.abs(cur.x - prev.x);
+              const driftY = Math.abs(cur.y - prev.y);
+              if (driftX < 120 && driftY < 120) {
+                const alpha = i === mySlot ? 0.36 : 0.48;
+                cur.x = prev.x + (cur.x - prev.x) * alpha;
+                cur.y = prev.y + (cur.y - prev.y) * alpha;
+              }
+            }
+            matchRef.current = nextState;
+          }
+
           for (const ev of msg.events) {
             particlesRef.current.burstFromEvent(ev);
             soundEngine.playEvent(ev);
@@ -350,6 +376,16 @@ export default function App() {
     return [single, emptyInput()];
   }, []);
 
+  // Instant zero-delay online input transmitter (bypasses waiting for rAF)
+  const flushOnlineInputNow = useCallback(() => {
+    if (modeRef.current !== 'online' || screenRef.current !== 'playing') return;
+    const [localInput] = readLocalInputs();
+    if (!inputsEqual(localInput, lastSentOnlineInputRef.current)) {
+      lastSentOnlineInputRef.current = { ...localInput };
+      socketRef.current?.send({ type: 'input', input: localInput });
+    }
+  }, [readLocalInputs]);
+
   // Global keyboard listeners + focus-loss key clearing
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -384,15 +420,18 @@ export default function App() {
         }
       }
       keysPressedRef.current.add(e.code);
+      flushOnlineInputNow();
     };
 
     const onKeyUp = (e: KeyboardEvent) => {
       keysPressedRef.current.delete(e.code);
+      flushOnlineInputNow();
     };
 
     const clearInputs = () => {
       keysPressedRef.current.clear();
       touchInputRef.current = emptyInput();
+      flushOnlineInputNow();
     };
 
     window.addEventListener('keydown', onKeyDown);
@@ -406,13 +445,13 @@ export default function App() {
       window.removeEventListener('blur', clearInputs);
       document.removeEventListener('visibilitychange', clearInputs);
     };
-  }, []);
+  }, [flushOnlineInputNow]);
 
   // Isolated 60Hz Canvas Simulation & Render Loop (mounted ONCE)
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
-    const ctx = canvas.getContext('2d');
+    const ctx = canvas.getContext('2d', { alpha: false });
     if (!ctx) return;
 
     let width = window.innerWidth;
@@ -460,11 +499,31 @@ export default function App() {
         if (modeRef.current === 'online') {
           const [localInput] = readLocalInputs();
           onlineSendAccum += dt;
-          if (!inputsEqual(localInput, lastSentOnlineInputRef.current) || onlineSendAccum >= 0.032) {
+          if (!inputsEqual(localInput, lastSentOnlineInputRef.current) || onlineSendAccum >= 0.025) {
             onlineSendAccum = 0;
             lastSentOnlineInputRef.current = { ...localInput };
             socketRef.current?.send({ type: 'input', input: localInput });
           }
+
+          // Zero-latency client-side prediction for local fighter movement
+          const mySlot = onlineSlotRef.current;
+          if (mySlot !== null && state.phase === 'fighting') {
+            const me = state.fighters[mySlot];
+            if (me.action === 'idle' || me.action === 'walk' || me.action === 'jump') {
+              const spec = getFighterSpec(me.fighterId);
+              const effInput = me.confuseTimer > 0
+                ? { ...localInput, left: localInput.right, right: localInput.left }
+                : localInput;
+              const moveDir = (effInput.right ? 1 : 0) - (effInput.left ? 1 : 0);
+              if (moveDir !== 0 && !(me.hypnotizeTimer && me.hypnotizeTimer > 0)) {
+                const speedMult = (me.speedBuffTimer > 0 ? 1.42 : 1) * (me.slowTimer > 0 ? 0.58 : 1);
+                me.x = Math.max(80, Math.min(1200, me.x + moveDir * spec.moveSpeed * speedMult * dt));
+                me.walkCycle += Math.abs(spec.moveSpeed * dt) * 0.065;
+                if (me.grounded) me.action = 'walk';
+              }
+            }
+          }
+
           state.shakeTrauma = Math.max(0, state.shakeTrauma - dt * 2.2);
           particlesRef.current.update(dt);
         } else {
@@ -684,10 +743,16 @@ export default function App() {
     handleStartMatchLocal(p1Id, p2Id);
   }, [handleStartMatchLocal, p1Id, p2Id]);
 
-  const handleTouchInputChange = useCallback((key: keyof InputState, pressed: boolean) => {
-    soundEngine.unlock();
-    touchInputRef.current[key] = pressed;
-  }, []);
+  const handleTouchInputChange = useCallback(
+    (key: keyof InputState, pressed: boolean) => {
+      soundEngine.unlock();
+      if (touchInputRef.current[key] !== pressed) {
+        touchInputRef.current[key] = pressed;
+        flushOnlineInputNow();
+      }
+    },
+    [flushOnlineInputNow]
+  );
 
   return (
     <div className="relative w-full h-full overflow-hidden bg-[#0B161B]">

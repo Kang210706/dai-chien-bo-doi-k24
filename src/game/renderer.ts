@@ -272,6 +272,7 @@ function drawFighterBody(
     reflect: boolean;
     speedBuff: boolean;
     confuse: boolean;
+    hypnotized?: boolean;
     slow: boolean;
     squashX: number;
     squashY: number;
@@ -372,6 +373,12 @@ function drawFighterBody(
       ctx.stroke();
     }
     ctx.restore();
+  }
+
+  // Hypnotized sleepy-trance posture!
+  if (opts.hypnotized) {
+    bodyTilt = 0.14 + Math.sin(opts.timeSec * 6) * 0.05;
+    bobY = Math.sin(opts.timeSec * 3.5) * 3;
   }
 
   // Body tilt & bobbing
@@ -642,6 +649,19 @@ function drawFighterBody(
       ctx.lineTo(ex - 3.5, headY + 3.5);
       ctx.stroke();
     });
+  } else if (opts.hypnotized) {
+    // Hilarious hypnotic spinning spiral eyes!
+    ctx.strokeStyle = '#9333EA';
+    ctx.lineWidth = 2;
+    [4, 13.5].forEach((ex) => {
+      ctx.beginPath();
+      const spin = opts.timeSec * 12;
+      ctx.arc(ex, headY - 1, 3.8, spin, spin + Math.PI * 1.45);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(ex, headY - 1, 1.8, -spin, -spin + Math.PI * 1.3);
+      ctx.stroke();
+    });
   } else if (isYoga || isBlinking) {
     ctx.strokeStyle = '#0F172A';
     ctx.lineWidth = 2.2;
@@ -852,24 +872,34 @@ function drawFighterBody(
     ctx.stroke();
     ctx.restore();
   } else if (fighterId === 'bo_khang') {
-    // Chrome Stage Microphone always held by Bố Khang!
+    // Swinging Golden Hypnotic Pocket Watch Pendulum for Bố Khang!
+    const swing = Math.sin(opts.timeSec * 7.5) * (opts.action === 'skill1' || opts.action === 'ult' ? 0.65 : 0.28);
     ctx.save();
     ctx.translate(handX + 2, handY);
-    ctx.rotate(-0.45);
-    ctx.fillStyle = '#1E293B';
-    ctx.fillRect(-3, -6, 6, 20);
-    ctx.fillStyle = '#CBD5E1';
-    ctx.strokeStyle = '#0F172A';
-    ctx.lineWidth = 2;
+    ctx.rotate(swing);
+    // Gold chain
+    ctx.strokeStyle = '#F59E0B';
+    ctx.lineWidth = 2.2;
     ctx.beginPath();
-    ctx.arc(0, -10, 7.5, 0, Math.PI * 2);
+    ctx.moveTo(0, 0);
+    ctx.lineTo(0, 26);
+    ctx.stroke();
+    // Pocket watch casing
+    ctx.fillStyle = '#FDE047';
+    ctx.strokeStyle = '#78350F';
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.arc(0, 32, 10, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
-    ctx.strokeStyle = '#64748B';
-    ctx.lineWidth = 1.2;
+    // Hypnotic swirl inside watch
+    ctx.strokeStyle = '#9333EA';
+    ctx.lineWidth = 1.8;
     ctx.beginPath();
-    ctx.moveTo(-6, -10);
-    ctx.lineTo(6, -10);
+    ctx.arc(0, 32, 6, opts.timeSec * 8, opts.timeSec * 8 + Math.PI * 1.4);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(0, 32, 2.5, -opts.timeSec * 10, -opts.timeSec * 10 + Math.PI * 1.3);
     ctx.stroke();
     ctx.restore();
   } else if (isGrandpa) {
@@ -956,6 +986,21 @@ function drawFighterBody(
   }
 
   ctx.restore();
+
+  // Hypnotized spinning halo & trance text above head!
+  if (opts.hypnotized) {
+    ctx.save();
+    ctx.strokeStyle = '#A855F7';
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.arc(0, headY - 30, 14, opts.timeSec * 8, opts.timeSec * 8 + Math.PI * 1.5);
+    ctx.stroke();
+    ctx.fillStyle = '#FDE047';
+    ctx.font = '800 13px "Barlow Condensed", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('MỘNG DU...', 0, headY - 42);
+    ctx.restore();
+  }
 
   // Confuse swirling stars above head (from James Jesp's lies)
   if (opts.confuse) {
@@ -1076,6 +1121,75 @@ function drawProjectile(ctx: CanvasRenderingContext2D, p: ProjectileState, timeS
       ctx.textBaseline = 'middle';
       ctx.strokeText(p.label ?? '♪', 0, 0);
       ctx.fillText(p.label ?? '♪', 0, 0);
+      break;
+    }
+    case 'hypno_spiral':
+    case 'hypno_pendulum': {
+      const r = p.radius * 0.85;
+      const rot = timeSec * (p.kind === 'hypno_pendulum' ? 7 : 10);
+      ctx.save();
+      ctx.rotate(rot);
+      ctx.strokeStyle = p.color;
+      ctx.lineWidth = p.kind === 'hypno_pendulum' ? 7 : 5;
+      for (let i = 0; i < 3; i++) {
+        ctx.beginPath();
+        ctx.arc(0, 0, r * (0.35 + i * 0.28), i * 1.1, i * 1.1 + Math.PI * 1.45);
+        ctx.stroke();
+      }
+      ctx.strokeStyle = p.secondaryColor ?? '#FDE047';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 0.55, -rot * 1.4, -rot * 1.4 + Math.PI * 1.3);
+      ctx.stroke();
+      ctx.restore();
+      if (p.label) {
+        ctx.fillStyle = '#FDE047';
+        ctx.strokeStyle = '#0F172A';
+        ctx.lineWidth = 4;
+        ctx.font = '800 15px "Barlow Condensed", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.strokeText(p.label, 0, -r - 8);
+        ctx.fillText(p.label, 0, -r - 8);
+      }
+      break;
+    }
+    case 'fake_gift': {
+      const bounce = Math.abs(Math.sin(timeSec * 6)) * -6;
+      ctx.translate(0, bounce);
+      // Glowing bait aura
+      ctx.fillStyle = 'rgba(34, 197, 94, 0.22)';
+      ctx.beginPath();
+      ctx.arc(0, 0, 38 + Math.sin(timeSec * 12) * 4, 0, Math.PI * 2);
+      ctx.fill();
+      // Gift box body
+      ctx.fillStyle = '#22C55E';
+      ctx.strokeStyle = '#052E16';
+      ctx.lineWidth = 2.8;
+      drawRoundedRect(ctx, -22, -18, 44, 38, 6);
+      ctx.fill();
+      ctx.stroke();
+      // Gold ribbon cross
+      ctx.fillStyle = '#FDE047';
+      ctx.fillRect(-5, -18, 10, 38);
+      ctx.fillRect(-22, -4, 44, 8);
+      // Cute bow on top
+      ctx.beginPath();
+      ctx.arc(-7, -20, 6, 0, Math.PI * 2);
+      ctx.arc(7, -20, 6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      // Bait label ("+50 HP FREE!")
+      ctx.fillStyle = '#FFFFFF';
+      drawRoundedRect(ctx, -50, -48, 100, 22, 6);
+      ctx.fill();
+      ctx.strokeStyle = '#16A34A';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.fillStyle = '#15803D';
+      ctx.font = '800 13px "Barlow Condensed", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(p.label ?? '+50 HP FREE!', 0, -37);
       break;
     }
     case 'mic_feedback':
@@ -1286,13 +1400,16 @@ export function renderMatchFrame(
   const midX = (f0.x + f1.x) * 0.5;
   const separation = Math.abs(f1.x - f0.x);
 
-  // Dynamic fighting camera zoom & framing (handles portrait phones gracefully)
+  // Dynamic fighting camera zoom & framing (handles portrait AND rotated landscape phones cleanly)
   const isPortrait = width < height;
+  const isShortLandscape = !isPortrait && height < 540;
   const baseScale = Math.min(width / ARENA_WIDTH, height / 720);
-  const dynamicZoom = Math.max(0.95, Math.min(1.16, 1.18 - separation / 2800));
+  const dynamicZoom = Math.max(0.95, Math.min(1.18, 1.2 - separation / 2700));
   const worldScale = isPortrait
     ? Math.max(width / Math.max(660, separation + 260), 0.42)
-    : Math.max(baseScale * dynamicZoom, height / 760);
+    : isShortLandscape
+      ? Math.max(baseScale * 1.12, height / 640)
+      : Math.max(baseScale * dynamicZoom, height / 760);
 
   const shakeMag = state.shakeTrauma * state.shakeTrauma * 16;
   const shakeX = Math.sin(timeSec * 68) * shakeMag;
@@ -1315,7 +1432,7 @@ export function renderMatchFrame(
 
   ctx.save();
   const screenCenterX = width * 0.5 + shakeX;
-  const screenGroundY = height * (isPortrait ? 0.76 : 0.84) + shakeY;
+  const screenGroundY = height * (isPortrait ? 0.72 : isShortLandscape ? 0.79 : 0.84) + shakeY;
   ctx.translate(screenCenterX - camWorldX * worldScale, screenGroundY - GROUND_Y * worldScale);
   ctx.scale(worldScale, worldScale);
 
@@ -1331,9 +1448,33 @@ export function renderMatchFrame(
     ctx.fill();
   }
 
-  // Render Fighters
+  // Render Fighters (with sleek motion afterimage during dash/sprint/ult!)
   for (const f of state.fighters) {
     const progress = f.actionDuration > 0 ? 1 - f.actionTimer / f.actionDuration : 0;
+    const isFast = f.action === 'dash' || f.specialForm === 'sprint' || (f.action === 'ult' && Math.abs(f.vx) > 250);
+    if (isFast) {
+      ctx.save();
+      ctx.globalAlpha = 0.28;
+      ctx.translate(f.x - f.facing * 26, f.y);
+      drawFighterBody(ctx, f.fighterId, {
+        facing: f.facing,
+        action: f.action,
+        specialForm: f.specialForm,
+        walkCycle: f.walkCycle,
+        timeSec,
+        hitFlash: false,
+        armor: false,
+        reflect: false,
+        speedBuff: false,
+        confuse: false,
+        hypnotized: false,
+        slow: false,
+        squashX: f.squashX,
+        squashY: f.squashY,
+        actionProgress: progress,
+      });
+      ctx.restore();
+    }
     ctx.save();
     ctx.translate(f.x, f.y);
     drawFighterBody(ctx, f.fighterId, {
@@ -1347,6 +1488,7 @@ export function renderMatchFrame(
       reflect: f.reflectTimer > 0,
       speedBuff: f.speedBuffTimer > 0,
       confuse: f.confuseTimer > 0,
+      hypnotized: (f.hypnotizeTimer ?? 0) > 0,
       slow: f.slowTimer > 0,
       squashX: f.squashX,
       squashY: f.squashY,

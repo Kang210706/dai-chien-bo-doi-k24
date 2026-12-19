@@ -35,7 +35,7 @@ export function TitleScreen({
         className="fixed inset-0 -z-10"
         style={{
           background:
-            'linear-gradient(110deg, rgba(6,15,21,0.92) 0%, rgba(6,15,21,0.74) 48%, rgba(6,15,21,0.22) 82%, rgba(6,15,21,0.48) 100%)',
+            'linear-gradient(110deg, rgba(6,15,21,0.9) 0%, rgba(6,15,21,0.68) 46%, rgba(6,15,21,0.16) 82%, rgba(6,15,21,0.42) 100%)',
         }}
       />
 
@@ -51,12 +51,12 @@ export function TitleScreen({
         </button>
       </div>
 
-      {/* Main Title Emblem & Mode Actions */}
+      {/* Main Title Emblem & Mode Actions — clean game name only */}
       <main className="my-auto max-w-xl pointer-events-auto">
-        <div className="mb-5 sm:mb-6">
+        <div className="mb-5 sm:mb-7">
           <svg
-            viewBox="0 0 600 182"
-            className="w-full max-w-[540px] h-auto overflow-visible"
+            viewBox="0 0 600 116"
+            className="w-full max-w-[560px] h-auto overflow-visible"
             role="img"
             aria-label="Đại chiến bố đời K24"
           >
@@ -66,70 +66,48 @@ export function TitleScreen({
                 <stop offset="100%" stopColor="#67C7C0" />
               </linearGradient>
               <linearGradient id="k24Gold" x1="0" y1="0" x2="1" y2="0">
-                <stop offset="0%" stopColor="#FBBF24" />
+                <stop offset="0%" stopColor="#FDE047" />
+                <stop offset="50%" stopColor="#FBBF24" />
                 <stop offset="100%" stopColor="#F97316" />
               </linearGradient>
+              <filter id="titleGlow" x="-10%" y="-20%" width="120%" height="140%">
+                <feDropShadow dx="0" dy="6" stdDeviation="6" floodColor="#000000" floodOpacity="0.65" />
+              </filter>
             </defs>
 
-            {/* Diagonal badge */}
-            <polygon points="8,10 340,10 326,44 0,44" fill="#E11D48" />
-            <circle cx="26" cy="27" r="9" fill="none" stroke="#FFFFFF" strokeWidth="2.5" />
-            <path d="M22 27 L25 30 L31 23" fill="none" stroke="#FFFFFF" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
-            <text
-              x="44"
-              y="34"
-              fill="#FFFFFF"
-              fontFamily="Barlow Condensed, sans-serif"
-              fontWeight="800"
-              fontSize="21"
-              letterSpacing="1.8"
-            >
-              ĐẤU TRƯỜNG ĐỐI KHÁNG · 60FPS
-            </text>
-
-            {/* Heavy display title */}
-            <text
-              x="4"
-              y="108"
-              fill="#F8FAFC"
-              stroke="#071117"
-              strokeWidth="10"
-              paintOrder="stroke fill"
-              fontFamily="Barlow Condensed, sans-serif"
-              fontWeight="800"
-              fontStyle="italic"
-              fontSize="62"
-              letterSpacing="0.5"
-            >
-              ĐẠI CHIẾN BỐ ĐỜI
-            </text>
-            <text
-              x="456"
-              y="110"
-              fill="url(#k24Gold)"
-              stroke="#071117"
-              strokeWidth="9"
-              paintOrder="stroke fill"
-              fontFamily="Barlow Condensed, sans-serif"
-              fontWeight="800"
-              fontStyle="italic"
-              fontSize="68"
-            >
-              K24
-            </text>
-
-            {/* Accent bar + subtitle */}
-            <rect x="6" y="124" width="248" height="6" rx="3" fill="url(#k24Teal)" />
-            <text
-              x="6"
-              y="156"
-              fill="#CBD5E1"
-              fontFamily="Plus Jakarta Sans, sans-serif"
-              fontWeight="600"
-              fontSize="17"
-            >
-              10 chiến thần · Combo 3 đòn & Tuyệt kỹ bá đạo · Solo Online
-            </text>
+            <g filter="url(#titleGlow)">
+              <text
+                x="4"
+                y="74"
+                fill="#F8FAFC"
+                stroke="#071117"
+                strokeWidth="12"
+                paintOrder="stroke fill"
+                fontFamily="Barlow Condensed, sans-serif"
+                fontWeight="800"
+                fontStyle="italic"
+                fontSize="68"
+                letterSpacing="0.8"
+              >
+                ĐẠI CHIẾN BỐ ĐỜI
+              </text>
+              <text
+                x="472"
+                y="76"
+                fill="url(#k24Gold)"
+                stroke="#071117"
+                strokeWidth="12"
+                paintOrder="stroke fill"
+                fontFamily="Barlow Condensed, sans-serif"
+                fontWeight="800"
+                fontStyle="italic"
+                fontSize="76"
+              >
+                K24
+              </text>
+              <rect x="6" y="92" width="210" height="7" rx="3.5" fill="url(#k24Teal)" />
+              <rect x="224" y="92" width="52" height="7" rx="3.5" fill="#E11D48" />
+            </g>
           </svg>
         </div>
 
@@ -139,7 +117,7 @@ export function TitleScreen({
             type="button"
             data-start="true"
             onClick={onStartAI}
-            className="flex-1 min-w-[190px] min-h-[54px] px-6 py-3 rounded-xl bg-[#E11D48] hover:bg-[#BE123C] text-white font-bold text-base flex items-center justify-center gap-2.5 shadow-lg shadow-rose-950/50 transition-transform active:scale-[0.98] whitespace-nowrap cursor-pointer"
+            className="flex-1 min-w-[180px] min-h-[54px] px-6 py-3 rounded-xl bg-[#E11D48] hover:bg-[#BE123C] text-white font-bold text-base flex items-center justify-center gap-2.5 shadow-lg shadow-rose-950/50 transition-transform active:scale-[0.97] whitespace-nowrap cursor-pointer"
           >
             <Swords className="w-5 h-5 shrink-0" />
             <span>Đấu Với Máy (AI)</span>
@@ -148,7 +126,7 @@ export function TitleScreen({
           <button
             type="button"
             onClick={onOpenOnline}
-            className="flex-1 min-w-[190px] min-h-[54px] px-6 py-3 rounded-xl bg-[#3E9E98] hover:bg-[#318580] text-[#051419] font-extrabold text-base flex items-center justify-center gap-2.5 shadow-lg transition-transform active:scale-[0.98] whitespace-nowrap cursor-pointer"
+            className="flex-1 min-w-[180px] min-h-[54px] px-6 py-3 rounded-xl bg-[#3E9E98] hover:bg-[#318580] text-[#051419] font-extrabold text-base flex items-center justify-center gap-2.5 shadow-lg transition-transform active:scale-[0.97] whitespace-nowrap cursor-pointer"
           >
             <Globe className="w-5 h-5 shrink-0" />
             <span>Đấu Online (Mời Bạn)</span>
@@ -157,7 +135,7 @@ export function TitleScreen({
           <button
             type="button"
             onClick={onStartLocal2P}
-            className="w-full sm:w-auto min-h-[48px] px-5 py-2.5 rounded-xl bg-[#12232D]/95 hover:bg-[#1B3341] border border-slate-600/60 text-slate-100 font-semibold text-sm flex items-center justify-center gap-2 transition-colors whitespace-nowrap cursor-pointer active:scale-[0.98]"
+            className="w-full sm:w-auto min-h-[48px] px-5 py-2.5 rounded-xl bg-[#12232D]/95 hover:bg-[#1B3341] border border-slate-600/60 text-slate-100 font-semibold text-sm flex items-center justify-center gap-2 transition-colors whitespace-nowrap cursor-pointer active:scale-[0.97]"
           >
             <Users className="w-4 h-4 shrink-0" />
             <span>2 Người / 1 Máy</span>
@@ -165,15 +143,14 @@ export function TitleScreen({
         </div>
       </main>
 
-      {/* Bottom control hint (hidden on tiny screens for cleaner mobile layout) */}
-      <footer className="hidden sm:block text-xs sm:text-sm text-slate-300/90 font-medium tracking-wide">
+      <footer className="hidden sm:block text-xs sm:text-sm text-slate-300/80 font-medium tracking-wide">
         <span>A/D Di chuyển</span>
         <span aria-hidden="true" className="mx-2 text-slate-500">·</span>
         <span>W Nhảy</span>
         <span aria-hidden="true" className="mx-2 text-slate-500">·</span>
         <span>S Đỡ / Chặn hoàn hảo</span>
         <span aria-hidden="true" className="mx-2 text-slate-500">·</span>
-        <span>J Combo 3 đòn</span>
+        <span>J Đánh / Nhảy đập</span>
         <span aria-hidden="true" className="mx-2 text-slate-500">·</span>
         <span>K / L Chiêu</span>
         <span aria-hidden="true" className="mx-2 text-slate-500">·</span>

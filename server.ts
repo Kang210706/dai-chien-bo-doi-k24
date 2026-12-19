@@ -45,6 +45,22 @@ interface GameRoom {
 const rooms = new Map<string, GameRoom>();
 const socketRoomMap = new Map<WebSocket, { room: GameRoom; slot: 0 | 1 }>();
 
+function slimFighter(f: MatchState['fighters'][0]) {
+  const { prevInput: _prev, ...rest } = f;
+  return rest;
+}
+
+function slimMatchState(state: MatchState): MatchState {
+  return {
+    ...state,
+    events: [],
+    fighters: [
+      { ...slimFighter(state.fighters[0]), prevInput: emptyInput() },
+      { ...slimFighter(state.fighters[1]), prevInput: emptyInput() },
+    ],
+  };
+}
+
 function sendMsg(ws: WebSocket | null | undefined, msg: ServerMessage): void {
   if (!ws || ws.readyState !== WebSocket.OPEN) return;
   ws.send(JSON.stringify(msg));
@@ -151,13 +167,16 @@ function startRoomMatch(room: GameRoom): void {
 async function startServer(): Promise<void> {
   const app = express();
   const server = http.createServer(app);
-  const wss = new WebSocketServer({ noServer: true });
+  const wss = new WebSocketServer({ noServer: true, perMessageDeflate: false });
   const aliveSockets = new WeakSet<WebSocket>();
 
   server.on('upgrade', (req, socket, head) => {
     try {
       const reqUrl = new URL(req.url ?? '/', `http://${req.headers.host ?? 'localhost'}`);
       if (reqUrl.pathname === '/ws') {
+        if ('setNoDelay' in socket && typeof socket.setNoDelay === 'function') {
+          socket.setNoDelay(true);
+        }
         wss.handleUpgrade(req, socket, head, (ws) => {
           wss.emit('connection', ws, req);
         });
@@ -349,11 +368,12 @@ async function startServer(): Promise<void> {
         room.broadcastCounter = 0;
         const payload: ServerMessage = {
           type: 'match_state',
-          state: room.match,
+          state: slimMatchState(room.match),
           events: room.pendingEvents,
         };
-        sendMsg(p0.ws, payload);
-        sendMsg(p1.ws, payload);
+        const serialized = JSON.stringify(payload);
+        if (p0.ws.readyState === WebSocket.OPEN) p0.ws.send(serialized);
+        if (p1.ws.readyState === WebSocket.OPEN) p1.ws.send(serialized);
         room.pendingEvents = [];
       }
 

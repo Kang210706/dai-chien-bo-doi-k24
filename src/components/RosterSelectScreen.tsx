@@ -177,8 +177,28 @@ export function RosterSelectScreen({
                   <h2 className="font-display text-3xl font-extrabold text-white leading-tight">
                     {spec.name}
                   </h2>
-                  <div className="text-xs text-slate-300 font-mono-tabular mt-1">
-                    HP {spec.maxHp} · Tốc độ {spec.moveSpeed} · Công {spec.attackDamage}
+                  <div className="mt-1.5 space-y-1 max-w-[230px]">
+                    <div className="flex items-center gap-2 text-[10px] font-bold">
+                      <span className="w-10 text-emerald-300">MÁU</span>
+                      <div className="flex-1 h-1.5 rounded-full bg-slate-800 overflow-hidden">
+                        <div className="h-full bg-emerald-400 rounded-full" style={{ width: `${Math.min(100, ((spec.maxHp - 85) / 40) * 100)}%` }} />
+                      </div>
+                      <span className="w-7 text-right font-mono-tabular text-slate-300">{spec.maxHp}</span>
+                    </div>
+                    <div className="flex items-center gap-2 text-[10px] font-bold">
+                      <span className="w-10 text-sky-300">TỐC</span>
+                      <div className="flex-1 h-1.5 rounded-full bg-slate-800 overflow-hidden">
+                        <div className="h-full bg-sky-400 rounded-full" style={{ width: `${Math.min(100, ((spec.moveSpeed - 280) / 150) * 100)}%` }} />
+                      </div>
+                      <span className="w-7 text-right font-mono-tabular text-slate-300">{spec.moveSpeed}</span>
+                    </div>
+                    <div className="flex items-center gap-2 text-[10px] font-bold">
+                      <span className="w-10 text-amber-300">CÔNG</span>
+                      <div className="flex-1 h-1.5 rounded-full bg-slate-800 overflow-hidden">
+                        <div className="h-full bg-amber-400 rounded-full" style={{ width: `${Math.min(100, (spec.attackDamage / 11) * 100)}%` }} />
+                      </div>
+                      <span className="w-7 text-right font-mono-tabular text-slate-300">{spec.attackDamage}+</span>
+                    </div>
                   </div>
                   <p className="text-xs text-slate-300 mt-1.5 leading-relaxed">{spec.tagline}</p>
                 </div>

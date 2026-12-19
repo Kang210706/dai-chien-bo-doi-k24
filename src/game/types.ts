@@ -115,6 +115,7 @@ export interface FighterState {
   speedBuffTimer: number;
   slowTimer: number;
   confuseTimer: number;
+  hypnotizeTimer?: number;
   specialForm: SpecialForm;
   formTimer: number;
   walkCycle: number;
@@ -136,6 +137,9 @@ export type ProjectileKind =
   | 'wind_gust'
   | 'music_note'
   | 'mic_feedback'
+  | 'hypno_spiral'
+  | 'fake_gift'
+  | 'hypno_pendulum'
   | 'lie_bubble'
   | 'tire_shockwave'
   | 'milk_bottle'
@@ -173,6 +177,9 @@ export interface ProjectileState {
   hitSlots: number[];
   slowAmount?: number;
   confuseDuration?: number;
+  hypnotizeDuration?: number;
+  homing?: boolean;
+  isTrap?: boolean;
   explodeOnEnd?: boolean;
   gravity?: number;
   bounceGround?: boolean;
@@ -203,6 +210,8 @@ export type MatchEventType =
   | 'skill_sprint'
   | 'skill_sing'
   | 'skill_mic_buzz'
+  | 'skill_hypno'
+  | 'skill_bluff_trap'
   | 'skill_lie'
   | 'skill_tire'
   | 'skill_grandpa'

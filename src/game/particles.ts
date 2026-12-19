@@ -188,6 +188,24 @@ export class ParticlePool {
         }
         break;
       }
+      case 'skill_hypno': {
+        this.spawn(ev.x, ev.y, 0, 0, 56, '#A855F7', 0.4, 0, 'ring');
+        this.spawn(ev.x, ev.y, 0, 0, 34, '#FDE047', 0.35, 0, 'ring');
+        for (let i = 0; i < 12; i++) {
+          const a = (Math.PI * 2 * i) / 12;
+          this.spawn(ev.x, ev.y, Math.cos(a) * 165, Math.sin(a) * 165, 6, i % 2 === 0 ? '#A855F7' : '#FDE047', 0.5, 0, 'circle');
+        }
+        break;
+      }
+      case 'skill_bluff_trap': {
+        this.spawn(ev.x, ev.y, 0, 0, 48, '#22C55E', 0.3, 0, 'ring');
+        for (let i = 0; i < 14; i++) {
+          const a = Math.random() * Math.PI * 2;
+          const sp = 120 + Math.random() * 240;
+          this.spawn(ev.x, ev.y, Math.cos(a) * sp, Math.sin(a) * sp - 80, 6, i % 2 === 0 ? '#FDE047' : '#22C55E', 0.45, 360, 'spark');
+        }
+        break;
+      }
       case 'heal':
       case 'reflect':
       case 'ult_cast': {

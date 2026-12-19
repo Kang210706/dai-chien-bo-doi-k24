@@ -144,6 +144,17 @@ class SoundEngine {
         this.playTone(1720, 1980, 0.26, 'sawtooth', 0.11);
         this.playTone(1745, 1960, 0.26, 'sine', 0.1);
         break;
+      case 'skill_hypno':
+        // Dreamy oscillating hypnosis chime
+        this.playTone(540, 320, 0.24, 'sine', 0.14, 0);
+        this.playTone(320, 620, 0.24, 'sine', 0.13, 0.12);
+        this.playTone(620, 290, 0.26, 'triangle', 0.11, 0.24);
+        break;
+      case 'skill_bluff_trap':
+        // Comic fake-gift trap buzzer/boing!
+        this.playTone(440, 880, 0.08, 'triangle', 0.14, 0);
+        this.playTone(210, 110, 0.22, 'sawtooth', 0.16, 0.09);
+        break;
       case 'skill_lie':
         // Comic boing + sly chime
         this.playTone(320, 740, 0.14, 'sine', 0.14);

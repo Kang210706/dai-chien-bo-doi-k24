@@ -4,6 +4,7 @@ import {
   ArrowRight,
   ArrowUp,
   Gamepad2,
+  Maximize2,
   Pause,
   Shield,
   Volume2,
@@ -94,6 +95,30 @@ export function BattleHud({
     },
     onPointerCancel: () => onTouchInputChange(key, false),
   });
+
+  // Slide-friendly directional touch handler for Left/Right thumb smoothness
+  const handleDpadSlide = (e: React.PointerEvent<HTMLDivElement>) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    const relX = (e.clientX - rect.left) / rect.width;
+    onTouchInputChange('left', relX < 0.42);
+    onTouchInputChange('right', relX > 0.58);
+  };
+
+  const handleToggleLandscapeFullscreen = async () => {
+    try {
+      if (!document.fullscreenElement) {
+        await document.documentElement.requestFullscreen();
+        const orient = screen.orientation as unknown as { lock?: (mode: string) => Promise<void> };
+        if (orient?.lock) {
+          await orient.lock('landscape').catch(() => {});
+        }
+      } else {
+        await document.exitFullscreen();
+      }
+    } catch {
+      // ignore unsupported fullscreen/orientation APIs
+    }
+  };
 
   return (
     <div className="fixed inset-0 z-10 pointer-events-none flex flex-col justify-between px-2.5 sm:px-4 pt-[max(0.5rem,env(safe-area-inset-top))] pb-[max(0.5rem,env(safe-area-inset-bottom))]">
@@ -242,7 +267,21 @@ export function BattleHud({
         </div>
 
         {/* Top-Right Compact Utility Buttons */}
-        <div className="mt-2 flex justify-end gap-1.5 pointer-events-auto">
+        <div className="mt-1.5 flex justify-end gap-1.5 pointer-events-auto">
+          <button
+            type="button"
+            tabIndex={-1}
+            onClick={(e) => {
+              e.currentTarget.blur();
+              void handleToggleLandscapeFullscreen();
+            }}
+            aria-label="Toàn màn hình ngang"
+            title="Toàn màn hình / Xoay ngang"
+            className="h-9 w-9 sm:hidden rounded-md bg-[#0B1922]/90 hover:bg-[#162C3B] border border-slate-600 text-slate-200 flex items-center justify-center cursor-pointer"
+          >
+            <Maximize2 className="w-4 h-4" />
+          </button>
+
           <button
             type="button"
             tabIndex={-1}
@@ -315,112 +354,125 @@ export function BattleHud({
         )}
       </div>
 
-      {/* Bottom Area: Mobile Touch Arcade Pad OR Compact Desktop Skill Bar */}
+      {/* Bottom Area: Large Ergonomic Mobile Touch Pad (Portrait & Landscape!) */}
       {showTouchControls ? (
-        <div className="w-full max-w-6xl mx-auto flex items-end justify-between gap-2 pb-1 px-0.5 pointer-events-auto touch-none select-none">
-          {/* Left Directional Pad */}
-          <div className="flex flex-col items-center gap-1.5 shrink-0">
-            <button
-              type="button"
-              aria-label="Nhảy"
-              {...bindTouch('jump')}
-              className="w-12 h-12 sm:w-14 sm:h-14 rounded-full bg-[#0E202B]/80 backdrop-blur-sm active:bg-[#3E9E98] active:scale-95 border-2 border-slate-400/75 text-white flex items-center justify-center shadow-lg transition-transform"
-            >
-              <ArrowUp className="w-6 h-6" />
-            </button>
-            <div className="flex items-center gap-1.5 sm:gap-2">
+        <div className="w-full max-w-6xl mx-auto flex items-end justify-between gap-2 pb-1 px-1 pointer-events-auto touch-none select-none">
+          {/* Left Slide-Capable Directional Pad */}
+          <div className="flex flex-col items-center gap-2 shrink-0">
+            <div className="flex items-center gap-2">
               <button
                 type="button"
-                aria-label="Sang trái"
-                {...bindTouch('left')}
-                className="w-13 h-13 sm:w-15 sm:h-15 rounded-full bg-[#0E202B]/80 backdrop-blur-sm active:bg-[#3E9E98] active:scale-95 border-2 border-slate-400/75 text-white flex items-center justify-center shadow-lg transition-transform"
+                aria-label="Nhảy"
+                {...bindTouch('jump')}
+                className="w-16 h-14 sm:w-18 sm:h-15 rounded-2xl bg-[#0E202B]/80 backdrop-blur-sm active:bg-[#3E9E98] active:scale-95 border-2 border-slate-300/75 text-white flex items-center justify-center shadow-lg transition-transform"
               >
-                <ArrowLeft className="w-6 h-6" />
+                <ArrowUp className="w-7 h-7" />
               </button>
               <button
                 type="button"
                 aria-label="Đỡ đòn"
                 {...bindTouch('block')}
-                className="w-12 h-12 sm:w-14 sm:h-14 rounded-full bg-[#0E202B]/80 backdrop-blur-sm active:bg-sky-500 active:scale-95 border-2 border-sky-400/80 text-sky-200 flex items-center justify-center shadow-lg transition-transform"
+                className="w-14 h-14 sm:w-16 sm:h-15 rounded-2xl bg-[#0E202B]/80 backdrop-blur-sm active:bg-sky-500 active:scale-95 border-2 border-sky-400/85 text-sky-200 flex items-center justify-center shadow-lg transition-transform"
               >
-                <Shield className="w-5 h-5" />
+                <Shield className="w-6 h-6" />
               </button>
-              <button
-                type="button"
-                aria-label="Sang phải"
-                {...bindTouch('right')}
-                className="w-13 h-13 sm:w-15 sm:h-15 rounded-full bg-[#0E202B]/80 backdrop-blur-sm active:bg-[#3E9E98] active:scale-95 border-2 border-slate-400/75 text-white flex items-center justify-center shadow-lg transition-transform"
-              >
-                <ArrowRight className="w-6 h-6" />
-              </button>
+            </div>
+
+            <div
+              className="flex items-center gap-2.5 p-1 rounded-full bg-[#09161D]/45 border border-slate-600/40"
+              onPointerDown={(e) => {
+                e.preventDefault();
+                e.currentTarget.setPointerCapture?.(e.pointerId);
+                handleDpadSlide(e);
+              }}
+              onPointerMove={(e) => {
+                if (e.buttons > 0 || e.pointerType === 'touch') {
+                  handleDpadSlide(e);
+                }
+              }}
+              onPointerUp={() => {
+                onTouchInputChange('left', false);
+                onTouchInputChange('right', false);
+              }}
+              onPointerCancel={() => {
+                onTouchInputChange('left', false);
+                onTouchInputChange('right', false);
+              }}
+            >
+              <div className="w-16 h-16 sm:w-18 sm:h-18 rounded-full bg-[#0E202B]/88 border-2 border-slate-300/80 text-white flex items-center justify-center shadow-lg">
+                <ArrowLeft className="w-8 h-8" />
+              </div>
+              <div className="w-16 h-16 sm:w-18 sm:h-18 rounded-full bg-[#0E202B]/88 border-2 border-slate-300/80 text-white flex items-center justify-center shadow-lg">
+                <ArrowRight className="w-8 h-8" />
+              </div>
             </div>
           </div>
 
-          {/* Right Action Buttons */}
-          <div className="flex flex-col items-end gap-1.5 shrink-0">
-            <div className="flex items-center gap-1.5">
+          {/* Right BIG Action Buttons */}
+          <div className="flex flex-col items-end gap-2 shrink-0">
+            <div className="flex items-center gap-2">
               <button
                 type="button"
                 aria-label="Lướt né đòn"
                 {...bindTouch('dash')}
-                className="h-10 sm:h-12 px-3 rounded-full bg-[#0E202B]/80 backdrop-blur-sm active:bg-slate-600 active:scale-95 border-2 border-slate-400/75 text-slate-100 text-[11px] sm:text-xs font-bold flex items-center gap-1 shadow-lg transition-transform"
+                className="h-12 sm:h-13 px-4 rounded-full bg-[#0E202B]/85 backdrop-blur-sm active:bg-slate-600 active:scale-95 border-2 border-slate-300/80 text-slate-100 text-xs sm:text-sm font-extrabold flex items-center gap-1.5 shadow-lg transition-transform"
               >
-                <Wind className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+                <Wind className="w-4 h-4 sm:w-5 sm:h-5" />
                 <span>Lướt</span>
               </button>
               <button
                 type="button"
                 aria-label={`Tuyệt kỹ ${mySpec.ultimate.shortName}`}
                 {...bindTouch('ult')}
-                className={`h-10 sm:h-12 px-3.5 rounded-full border-2 text-[11px] sm:text-xs font-extrabold flex items-center gap-1 whitespace-nowrap shadow-lg active:scale-95 transition-transform ${
+                className={`h-12 sm:h-13 px-4 rounded-full border-2 text-xs sm:text-sm font-extrabold flex items-center gap-1.5 whitespace-nowrap shadow-lg active:scale-95 transition-transform ${
                   ultReady
                     ? 'bg-[#E11D48] border-amber-300 text-white animate-pulse'
-                    : 'bg-[#1A131A]/80 backdrop-blur-sm border-slate-600 text-slate-300'
+                    : 'bg-[#1A131A]/85 backdrop-blur-sm border-slate-600 text-slate-300'
                 }`}
               >
-                <Zap className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+                <Zap className="w-4 h-4 sm:w-5 sm:h-5" />
                 <span>{ultReady ? 'TUYỆT KỸ!' : `Nộ ${Math.round(myEnergy)}%`}</span>
               </button>
             </div>
 
-            <div className="flex items-center gap-1.5 sm:gap-2">
+            <div className="flex items-center gap-2">
               <button
                 type="button"
                 aria-label={`Chiêu 1 ${mySpec.skill1.shortName}`}
                 {...bindTouch('skill1')}
-                className={`w-14 h-14 sm:w-16 sm:h-16 rounded-full border-2 text-white flex flex-col items-center justify-center leading-tight shadow-lg active:scale-95 transition-transform ${
+                className={`w-16 h-16 sm:w-18 sm:h-18 rounded-full border-2 text-white flex flex-col items-center justify-center leading-tight shadow-lg active:scale-95 transition-transform ${
                   myCd1 > 0
-                    ? 'bg-amber-950/80 border-amber-700/60 text-amber-200/80'
-                    : 'bg-amber-600/90 active:bg-amber-500 border-amber-300'
+                    ? 'bg-amber-950/85 border-amber-700/60 text-amber-200/80'
+                    : 'bg-amber-600/92 active:bg-amber-500 border-amber-200'
                 }`}
               >
-                <span className="text-[10px] sm:text-[11px] font-extrabold truncate max-w-[48px]">
+                <span className="text-[11px] sm:text-xs font-extrabold truncate max-w-[56px]">
                   {myCd1 > 0 ? `${myCd1.toFixed(1)}s` : mySpec.skill1.shortName}
                 </span>
-                <span className="text-[8px] sm:text-[9px] text-amber-100">Chiêu 1</span>
+                <span className="text-[9px] text-amber-100">Chiêu 1</span>
               </button>
 
               <button
                 type="button"
                 aria-label={`Chiêu 2 ${mySpec.skill2.shortName}`}
                 {...bindTouch('skill2')}
-                className={`w-14 h-14 sm:w-16 sm:h-16 rounded-full border-2 text-white flex flex-col items-center justify-center leading-tight shadow-lg active:scale-95 transition-transform ${
+                className={`w-16 h-16 sm:w-18 sm:h-18 rounded-full border-2 text-white flex flex-col items-center justify-center leading-tight shadow-lg active:scale-95 transition-transform ${
                   myCd2 > 0
-                    ? 'bg-teal-950/80 border-teal-700/60 text-teal-200/80'
-                    : 'bg-teal-600/90 active:bg-teal-500 border-teal-300'
+                    ? 'bg-teal-950/85 border-teal-700/60 text-teal-200/80'
+                    : 'bg-teal-600/92 active:bg-teal-500 border-teal-200'
                 }`}
               >
-                <span className="text-[10px] sm:text-[11px] font-extrabold truncate max-w-[48px]">
+                <span className="text-[11px] sm:text-xs font-extrabold truncate max-w-[56px]">
                   {myCd2 > 0 ? `${myCd2.toFixed(1)}s` : mySpec.skill2.shortName}
                 </span>
-                <span className="text-[8px] sm:text-[9px] text-teal-100">Chiêu 2</span>
+                <span className="text-[9px] text-teal-100">Chiêu 2</span>
               </button>
 
               <button
                 type="button"
                 aria-label="Đánh thường"
                 {...bindTouch('attack')}
-                className="w-15 h-15 sm:w-17 sm:h-17 rounded-full bg-[#E11D48]/95 active:bg-rose-500 active:scale-95 border-2 border-rose-200 text-white font-display text-base sm:text-lg font-extrabold flex items-center justify-center shadow-lg transition-transform"
+                className="w-[74px] h-[74px] sm:w-20 sm:h-20 rounded-full bg-[#E11D48]/95 active:bg-rose-500 active:scale-95 border-3 border-rose-200 text-white font-display text-xl sm:text-2xl font-extrabold flex items-center justify-center shadow-xl transition-transform"
               >
                 ĐÁNH
               </button>

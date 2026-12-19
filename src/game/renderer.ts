@@ -2370,10 +2370,13 @@ export function renderTitleIntroFrame(
     ctx.restore();
   }
 
-  const isMobile = width < 768;
-  const centerX = isMobile ? width * 0.5 : width * 0.67;
-  const groundY = isMobile ? height * 0.82 : height * 0.8;
-  const baseScale = isMobile ? Math.min(width / 460, 0.94) : Math.min(width / 1180, height / 640, 1.44);
+  const isPortrait = height > width * 1.05;
+  const centerX = isPortrait ? width * 0.5 : width * 0.67;
+  // On portrait phones, frame the trailer inside the wide open middle band between top title and bottom 2x2 buttons
+  const groundY = isPortrait ? height * 0.62 : height * 0.8;
+  const baseScale = isPortrait
+    ? Math.min(width / 500, height / 900, 0.86)
+    : Math.min(width / 1180, height / 640, 1.44);
 
   // Smooth trailer flash cut between acts
   const actEdge = Math.min(
@@ -2782,7 +2785,7 @@ export function renderTitleIntroFrame(
   }
 
   // Sleek cinema widescreen letterbox bars framing the trailer like a blockbuster!
-  const barH = Math.round(Math.min(38, height * 0.062));
+  const barH = isPortrait ? 20 : Math.round(Math.min(38, height * 0.062));
   ctx.fillStyle = 'rgba(4, 8, 15, 0.92)';
   ctx.fillRect(0, 0, width, barH);
   ctx.fillRect(0, height - barH, width, barH);

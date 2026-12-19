@@ -32,11 +32,20 @@ export function TitleScreen({
   }, [onStartAI]);
 
   return (
-    <div className="fixed inset-0 z-20 flex flex-col justify-between p-4 sm:p-10 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))] pointer-events-none">
-      {/* Asymmetric calm dark scrim over left/bottom negative space */}
+    <div className="fixed inset-0 z-20 flex flex-col justify-between px-4 sm:px-10 pt-[max(1.75rem,env(safe-area-inset-top))] sm:pt-[max(2.25rem,env(safe-area-inset-top))] pb-[max(1.75rem,env(safe-area-inset-bottom))] sm:pb-[max(2.25rem,env(safe-area-inset-bottom))] pointer-events-none">
+      {/* Vertical open-window scrim on portrait mobile so the middle Hollywood trailer shines clearly */}
       <div
         aria-hidden="true"
-        className="fixed inset-0 -z-10"
+        className="fixed inset-0 -z-10 sm:hidden"
+        style={{
+          background:
+            'linear-gradient(180deg, rgba(6,15,21,0.9) 0%, rgba(6,15,21,0.52) 19%, rgba(6,15,21,0.06) 35%, rgba(6,15,21,0.06) 65%, rgba(6,15,21,0.7) 82%, rgba(6,15,21,0.94) 100%)',
+        }}
+      />
+      {/* Asymmetric calm dark scrim over left/bottom negative space on landscape & desktop */}
+      <div
+        aria-hidden="true"
+        className="fixed inset-0 -z-10 hidden sm:block"
         style={{
           background:
             'linear-gradient(110deg, rgba(6,15,21,0.9) 0%, rgba(6,15,21,0.68) 46%, rgba(6,15,21,0.16) 82%, rgba(6,15,21,0.42) 100%)',
@@ -61,12 +70,12 @@ export function TitleScreen({
         </button>
       </div>
 
-      {/* Main Title Emblem & Mode Actions — clean game name only */}
-      <main className="my-auto max-w-xl pointer-events-auto">
-        <div className="mb-5 sm:mb-7">
+      {/* Main Title Emblem & Mode Actions — portrait pins title high + buttons low so middle trailer is 100% visible */}
+      <main className="flex-1 flex flex-col justify-between sm:flex-none sm:my-auto sm:max-w-[330px] md:max-w-xl mt-1 sm:mt-0 pointer-events-auto">
+        <div className="mb-2 sm:mb-7">
           <svg
             viewBox="0 0 600 116"
-            className="w-full max-w-[560px] h-auto overflow-visible"
+            className="w-full max-w-[340px] sm:max-w-[560px] mx-auto sm:mx-0 h-auto overflow-visible"
             role="img"
             aria-label="Đại chiến bố đời K24"
           >
@@ -121,31 +130,31 @@ export function TitleScreen({
           </svg>
         </div>
 
-        {/* 3 Primary Mode Actions */}
-        <div className="flex flex-col sm:flex-row flex-wrap gap-2.5 sm:gap-3 max-w-lg">
+        {/* 4 Mode Actions — compact 2x2 grid on portrait mobile so trailer stays wide open */}
+        <div className="grid grid-cols-2 sm:flex sm:flex-row sm:flex-wrap gap-2 sm:gap-3 max-w-lg">
           <button
             type="button"
             data-start="true"
             onClick={onStartAI}
-            className="flex-1 min-w-[180px] min-h-[54px] px-6 py-3 rounded-xl bg-[#E11D48] hover:bg-[#BE123C] text-white font-bold text-base flex items-center justify-center gap-2.5 shadow-lg shadow-rose-950/50 transition-transform active:scale-[0.97] whitespace-nowrap cursor-pointer"
+            className="sm:flex-1 sm:min-w-[160px] md:min-w-[180px] min-h-[50px] sm:min-h-[54px] px-2.5 sm:px-6 py-2.5 sm:py-3 rounded-xl bg-[#E11D48] hover:bg-[#BE123C] text-white font-bold text-[12.5px] sm:text-base leading-tight text-center flex items-center justify-center gap-1.5 sm:gap-2.5 shadow-lg shadow-rose-950/50 transition-transform active:scale-[0.97] sm:whitespace-nowrap cursor-pointer"
           >
-            <Swords className="w-5 h-5 shrink-0" />
+            <Swords className="w-4 h-4 sm:w-5 sm:h-5 shrink-0" />
             <span>Đấu Với Máy (AI)</span>
           </button>
 
           <button
             type="button"
             onClick={onOpenOnline}
-            className="flex-1 min-w-[180px] min-h-[54px] px-6 py-3 rounded-xl bg-[#3E9E98] hover:bg-[#318580] text-[#051419] font-extrabold text-base flex items-center justify-center gap-2.5 shadow-lg transition-transform active:scale-[0.97] whitespace-nowrap cursor-pointer"
+            className="sm:flex-1 sm:min-w-[160px] md:min-w-[180px] min-h-[50px] sm:min-h-[54px] px-2.5 sm:px-6 py-2.5 sm:py-3 rounded-xl bg-[#3E9E98] hover:bg-[#318580] text-[#051419] font-extrabold text-[12.5px] sm:text-base leading-tight text-center flex items-center justify-center gap-1.5 sm:gap-2.5 shadow-lg transition-transform active:scale-[0.97] sm:whitespace-nowrap cursor-pointer"
           >
-            <Globe className="w-5 h-5 shrink-0" />
+            <Globe className="w-4 h-4 sm:w-5 sm:h-5 shrink-0" />
             <span>Đấu Online (Mời Bạn)</span>
           </button>
 
           <button
             type="button"
             onClick={onStart2v2AI}
-            className="flex-1 min-w-[160px] min-h-[48px] px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-[#1C1917] font-extrabold text-sm flex items-center justify-center gap-2 transition-transform active:scale-[0.97] whitespace-nowrap cursor-pointer shadow-lg"
+            className="sm:flex-1 sm:min-w-[150px] md:min-w-[160px] min-h-[48px] px-2.5 sm:px-5 py-2 sm:py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-[#1C1917] font-extrabold text-[12.5px] sm:text-sm leading-tight text-center flex items-center justify-center gap-1.5 sm:gap-2 transition-transform active:scale-[0.97] sm:whitespace-nowrap cursor-pointer shadow-lg"
           >
             <Swords className="w-4 h-4 shrink-0" />
             <span>Đấu 2vs2 (Đồng Đội)</span>
@@ -154,7 +163,7 @@ export function TitleScreen({
           <button
             type="button"
             onClick={onStartLocal2P}
-            className="w-full sm:w-auto min-h-[48px] px-5 py-2.5 rounded-xl bg-[#12232D]/95 hover:bg-[#1B3341] border border-slate-600/60 text-slate-100 font-semibold text-sm flex items-center justify-center gap-2 transition-colors whitespace-nowrap cursor-pointer active:scale-[0.97]"
+            className="sm:w-auto min-h-[48px] px-2.5 sm:px-5 py-2 sm:py-2.5 rounded-xl bg-[#12232D]/95 hover:bg-[#1B3341] border border-slate-600/60 text-slate-100 font-semibold text-[12.5px] sm:text-sm leading-tight text-center flex items-center justify-center gap-1.5 sm:gap-2 transition-colors sm:whitespace-nowrap cursor-pointer active:scale-[0.97]"
           >
             <Users className="w-4 h-4 shrink-0" />
             <span>2 Người / 1 Máy</span>

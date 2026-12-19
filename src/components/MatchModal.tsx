@@ -11,6 +11,14 @@ interface MatchModalProps {
   maxCombo: [number, number];
   p1Name: string;
   p2Name: string;
+  bgmMuted?: boolean;
+  sfxMuted?: boolean;
+  touchScale?: number;
+  touchOpacity?: number;
+  onToggleBgm?: () => void;
+  onToggleSfx?: () => void;
+  onChangeTouchScale?: (val: number) => void;
+  onChangeTouchOpacity?: (val: number) => void;
   onResume?: () => void;
   onRematch: () => void;
   onChangeFighters: () => void;
@@ -27,6 +35,14 @@ export function MatchModal({
   maxCombo,
   p1Name,
   p2Name,
+  bgmMuted,
+  sfxMuted,
+  touchScale = 1,
+  touchOpacity = 0.85,
+  onToggleBgm,
+  onToggleSfx,
+  onChangeTouchScale,
+  onChangeTouchOpacity,
   onResume,
   onRematch,
   onChangeFighters,
@@ -45,9 +61,68 @@ export function MatchModal({
             <h2 className="font-display text-4xl font-extrabold uppercase tracking-wide text-white">
               Tạm Dừng
             </h2>
-            <p className="text-sm text-slate-300 mt-1 mb-6">
+            <p className="text-sm text-slate-300 mt-1 mb-4">
               Trận đấu Đại chiến bố đời K24 đang tạm nghỉ.
             </p>
+
+            {/* Quick Audio & Mobile Touch Controls Settings */}
+            <div className="mb-4 rounded-xl bg-[#09161D] border border-slate-700/70 p-3 text-left space-y-2.5">
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={onToggleBgm}
+                  className={`h-9 rounded-lg text-xs font-bold border cursor-pointer ${
+                    bgmMuted ? 'bg-slate-900 border-slate-700 text-slate-400' : 'bg-teal-900/60 border-teal-400/60 text-teal-200'
+                  }`}
+                >
+                  Nhạc nền: {bgmMuted ? 'TẮT' : 'BẬT'}
+                </button>
+                <button
+                  type="button"
+                  onClick={onToggleSfx}
+                  className={`h-9 rounded-lg text-xs font-bold border cursor-pointer ${
+                    sfxMuted ? 'bg-slate-900 border-slate-700 text-slate-400' : 'bg-amber-900/60 border-amber-400/60 text-amber-200'
+                  }`}
+                >
+                  Hiệu ứng: {sfxMuted ? 'TẮT' : 'BẬT'}
+                </button>
+              </div>
+              {onChangeTouchScale && (
+                <div className="flex items-center justify-between gap-2 text-xs text-slate-300">
+                  <span className="font-semibold">Cỡ nút ĐT</span>
+                  <div className="flex gap-1">
+                    {[{ v: 0.85, l: 'Nhỏ' }, { v: 1, l: 'Vừa' }, { v: 1.15, l: 'To' }].map((o) => (
+                      <button
+                        key={o.v}
+                        type="button"
+                        onClick={() => onChangeTouchScale(o.v)}
+                        className={`px-2.5 py-1 rounded text-[11px] font-bold border cursor-pointer ${
+                          touchScale === o.v
+                            ? 'bg-[#3E9E98] border-teal-200 text-[#051419]'
+                            : 'bg-slate-900 border-slate-700 text-slate-300'
+                        }`}
+                      >
+                        {o.l}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+              {onChangeTouchOpacity && (
+                <div className="flex items-center justify-between gap-2 text-xs text-slate-300">
+                  <span className="font-semibold">Độ mờ nút</span>
+                  <input
+                    type="range"
+                    min={0.35}
+                    max={1}
+                    step={0.05}
+                    value={touchOpacity}
+                    onChange={(e) => onChangeTouchOpacity(Number(e.target.value))}
+                    className="w-32 accent-[#3E9E98]"
+                  />
+                </div>
+              )}
+            </div>
             <div className="flex flex-col gap-2.5">
               <button
                 type="button"

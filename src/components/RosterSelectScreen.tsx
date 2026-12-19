@@ -1,20 +1,26 @@
 import { ArrowLeft, CheckCircle2, Play, Shuffle } from 'lucide-react';
 import { FIGHTER_ROSTER, getFighterSpec } from '../game/roster.ts';
-import type { FighterId, GameMode, RoomSnapshot } from '../game/types.ts';
+import type { AiDifficulty, FighterId, GameMode, RoomSnapshot, StageTheme } from '../game/types.ts';
 import { FighterPortraitCanvas } from './FighterPortraitCanvas.tsx';
 
 interface RosterSelectScreenProps {
   mode: GameMode;
   p1Id: FighterId;
   p2Id: FighterId;
-  activePickSlot: 0 | 1;
-  onChangePickSlot: (slot: 0 | 1) => void;
+  p3Id?: FighterId;
+  p4Id?: FighterId;
+  activePickSlot: number;
+  onChangePickSlot: (slot: number) => void;
   onSelectFighter: (id: FighterId) => void;
   onRandomize: () => void;
   onStartMatch: () => void;
   onBack: () => void;
   hpMultiplier: number;
   onChangeHpMultiplier: (mult: number) => void;
+  stageTheme: StageTheme;
+  onChangeStageTheme: (theme: StageTheme) => void;
+  aiDifficulty: AiDifficulty;
+  onChangeAiDifficulty: (diff: AiDifficulty) => void;
   onlineRoom: RoomSnapshot | null;
   onlineSlot: number | null;
   onToggleReady: () => void;
@@ -24,6 +30,8 @@ export function RosterSelectScreen({
   mode,
   p1Id,
   p2Id,
+  p3Id = 'thu_nginh',
+  p4Id = 'james_jesp',
   activePickSlot,
   onChangePickSlot,
   onSelectFighter,
@@ -32,17 +40,24 @@ export function RosterSelectScreen({
   onBack,
   hpMultiplier,
   onChangeHpMultiplier,
+  stageTheme,
+  onChangeStageTheme,
+  aiDifficulty,
+  onChangeAiDifficulty,
   onlineRoom,
   onlineSlot,
   onToggleReady,
 }: RosterSelectScreenProps) {
   const isOnline = mode === 'online';
-  const effectiveSlot: 0 | 1 = isOnline && onlineSlot !== null ? (onlineSlot % 2 === 0 ? 0 : 1) : activePickSlot;
-  const focusedId = effectiveSlot === 0 ? p1Id : p2Id;
+  const is2v2Local = mode === '2v2';
+  const effectiveSlot = isOnline && onlineSlot !== null ? (onlineSlot % 2 === 0 ? 0 : 1) : activePickSlot;
+  const focusedId = effectiveSlot === 0 ? p1Id : effectiveSlot === 1 ? p2Id : effectiveSlot === 2 ? p3Id : p4Id;
   const spec = getFighterSpec(focusedId);
 
   const p1Spec = getFighterSpec(p1Id);
   const p2Spec = getFighterSpec(p2Id);
+  const p3Spec = getFighterSpec(p3Id);
+  const p4Spec = getFighterSpec(p4Id);
 
   const myReady = isOnline && onlineRoom && onlineSlot !== null ? Boolean(onlineRoom.players[onlineSlot]?.ready) : false;
   const readyCount = isOnline && onlineRoom ? onlineRoom.players.filter((p) => p?.ready).length : 0;
@@ -83,25 +98,47 @@ export function RosterSelectScreen({
 
             <div className="flex items-center gap-2 w-full sm:w-auto justify-between sm:justify-end">
               {!isOnline && (
-                <div className="flex items-center p-1 rounded-xl bg-[#0D1B23] border border-slate-700 flex-1 sm:flex-none">
+                <div className="flex items-center flex-wrap p-1 rounded-xl bg-[#0D1B23] border border-slate-700 flex-1 sm:flex-none gap-0.5">
                   <button
                     type="button"
                     onClick={() => onChangePickSlot(0)}
-                    className={`flex-1 sm:flex-none px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap cursor-pointer transition-colors ${
+                    className={`flex-1 sm:flex-none px-2.5 py-1.5 rounded-lg text-[11px] font-bold whitespace-nowrap cursor-pointer transition-colors ${
                       activePickSlot === 0 ? 'bg-[#0284C7] text-white' : 'text-slate-300 hover:text-white'
                     }`}
                   >
                     P1: {p1Spec.name}
                   </button>
+                  {is2v2Local && (
+                    <button
+                      type="button"
+                      onClick={() => onChangePickSlot(2)}
+                      className={`flex-1 sm:flex-none px-2.5 py-1.5 rounded-lg text-[11px] font-bold whitespace-nowrap cursor-pointer transition-colors ${
+                        activePickSlot === 2 ? 'bg-sky-500 text-white' : 'text-sky-300 hover:text-white'
+                      }`}
+                    >
+                      Đồng đội: {p3Spec.name}
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => onChangePickSlot(1)}
-                    className={`flex-1 sm:flex-none px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap cursor-pointer transition-colors ${
+                    className={`flex-1 sm:flex-none px-2.5 py-1.5 rounded-lg text-[11px] font-bold whitespace-nowrap cursor-pointer transition-colors ${
                       activePickSlot === 1 ? 'bg-[#E11D48] text-white' : 'text-slate-300 hover:text-white'
                     }`}
                   >
-                    {mode === 'ai' ? 'Máy' : 'P2'}: {p2Spec.name}
+                    {mode === 'ai' ? 'Máy' : is2v2Local ? 'Địch 1' : 'P2'}: {p2Spec.name}
                   </button>
+                  {is2v2Local && (
+                    <button
+                      type="button"
+                      onClick={() => onChangePickSlot(3)}
+                      className={`flex-1 sm:flex-none px-2.5 py-1.5 rounded-lg text-[11px] font-bold whitespace-nowrap cursor-pointer transition-colors ${
+                        activePickSlot === 3 ? 'bg-rose-500 text-white' : 'text-rose-300 hover:text-white'
+                      }`}
+                    >
+                      Địch 2: {p4Spec.name}
+                    </button>
+                  )}
                 </div>
               )}
 
@@ -249,34 +286,84 @@ export function RosterSelectScreen({
                 </div>
               </div>
 
-              {/* HP / Tankiness Selector ("Độ trâu bò") */}
-              <div className="border-t border-slate-700/70 pt-3">
-                <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-emerald-300 mb-1.5">
-                  <span>Độ Trâu Bò (Thanh Máu)</span>
-                  <span className="font-mono-tabular text-white">x{hpMultiplier} HP</span>
+              {/* HP, Stage Map & AI Difficulty Selectors */}
+              <div className="border-t border-slate-700/70 pt-3 space-y-2.5">
+                <div>
+                  <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-emerald-300 mb-1">
+                    <span>Độ Trâu Bò (Thanh Máu)</span>
+                    <span className="font-mono-tabular text-white">x{hpMultiplier} HP</span>
+                  </div>
+                  <div className="grid grid-cols-5 gap-1.5">
+                    {[{ v: 1, label: 'x1' }, { v: 1.5, label: 'x1.5' }, { v: 2, label: 'x2' }, { v: 3, label: 'x3' }, { v: 5, label: 'x5' }].map((opt) => (
+                      <button
+                        key={opt.v}
+                        type="button"
+                        onClick={() => onChangeHpMultiplier(opt.v)}
+                        className={`min-h-[32px] rounded-lg text-xs font-extrabold transition-all cursor-pointer border ${
+                          hpMultiplier === opt.v
+                            ? 'bg-emerald-500 border-emerald-200 text-[#052e16]'
+                            : 'bg-[#09161D] border-slate-700 text-slate-300'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
                 </div>
-                <div className="grid grid-cols-5 gap-1.5">
-                  {[
-                    { v: 1, label: 'x1' },
-                    { v: 1.5, label: 'x1.5' },
-                    { v: 2, label: 'x2' },
-                    { v: 3, label: 'x3' },
-                    { v: 5, label: 'x5' },
-                  ].map((opt) => (
-                    <button
-                      key={opt.v}
-                      type="button"
-                      onClick={() => onChangeHpMultiplier(opt.v)}
-                      className={`min-h-[34px] rounded-lg text-xs font-extrabold transition-all cursor-pointer border ${
-                        hpMultiplier === opt.v
-                          ? 'bg-emerald-500 border-emerald-200 text-[#052e16] shadow'
-                          : 'bg-[#09161D] border-slate-700 text-slate-300 hover:border-slate-500'
-                      }`}
-                    >
-                      {opt.label}
-                    </button>
-                  ))}
+
+                <div>
+                  <div className="text-[11px] font-bold uppercase tracking-wider text-amber-300 mb-1">
+                    Chọn Map Đấu
+                  </div>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {([
+                      { id: 'sunset', label: 'Hoàng Hôn' },
+                      { id: 'neon', label: 'Đêm Neon' },
+                      { id: 'pasture', label: 'Đồng Cỏ' },
+                    ] as const).map((m) => (
+                      <button
+                        key={m.id}
+                        type="button"
+                        onClick={() => onChangeStageTheme(m.id)}
+                        className={`min-h-[32px] rounded-lg text-xs font-extrabold cursor-pointer border ${
+                          stageTheme === m.id
+                            ? 'bg-amber-400 border-amber-100 text-[#1C1917]'
+                            : 'bg-[#09161D] border-slate-700 text-slate-300'
+                        }`}
+                      >
+                        {m.label}
+                      </button>
+                    ))}
+                  </div>
                 </div>
+
+                {(mode === 'ai' || mode === '2v2') && (
+                  <div>
+                    <div className="text-[11px] font-bold uppercase tracking-wider text-rose-300 mb-1">
+                      Độ Khó Máy (AI)
+                    </div>
+                    <div className="grid grid-cols-3 gap-1.5">
+                      {([
+                        { id: 'easy', label: 'Dễ' },
+                        { id: 'normal', label: 'Vừa' },
+                        { id: 'hard', label: 'Ác Quỷ' },
+                      ] as const).map((d) => (
+                        <button
+                          key={d.id}
+                          type="button"
+                          onClick={() => onChangeAiDifficulty(d.id)}
+                          className={`min-h-[32px] rounded-lg text-xs font-extrabold cursor-pointer border ${
+                            aiDifficulty === d.id
+                              ? 'bg-[#E11D48] border-rose-200 text-white'
+                              : 'bg-[#09161D] border-slate-700 text-slate-300'
+                          }`}
+                        >
+                          {d.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </div>
 
               {/* Desktop CTA inside panel */}

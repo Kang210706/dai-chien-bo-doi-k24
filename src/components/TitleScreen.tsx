@@ -3,6 +3,7 @@ import { useEffect } from 'react';
 
 interface TitleScreenProps {
   muted: boolean;
+  stats?: { wins: number; losses: number; bestStreak: number };
   onToggleMute: () => void;
   onStartAI: () => void;
   onStart2v2AI: () => void;
@@ -12,6 +13,7 @@ interface TitleScreenProps {
 
 export function TitleScreen({
   muted,
+  stats,
   onToggleMute,
   onStartAI,
   onStart2v2AI,
@@ -41,8 +43,14 @@ export function TitleScreen({
         }}
       />
 
-      {/* Top row: mute button */}
-      <div className="flex justify-end pointer-events-auto">
+      {/* Top row: Win streak badge + mute button */}
+      <div className="flex items-center justify-between pointer-events-auto">
+        {stats && (stats.wins > 0 || stats.losses > 0) ? (
+          <div className="px-3 py-1.5 rounded-xl bg-[#0E1E26]/90 border border-amber-400/50 text-xs font-bold text-amber-200 flex items-center gap-2">
+            <span>🏆 {stats.wins}T - {stats.losses}B</span>
+            {stats.bestStreak >= 2 && <span className="text-emerald-300">· Chuỗi {stats.bestStreak}</span>}
+          </div>
+        ) : <div />}
         <button
           type="button"
           onClick={onToggleMute}

@@ -12,6 +12,10 @@ export type FighterId =
 
 export type GameMode = 'ai' | 'local' | 'online' | '2v2';
 
+export type StageTheme = 'sunset' | 'neon' | 'pasture';
+
+export type AiDifficulty = 'easy' | 'normal' | 'hard';
+
 export type ScreenState = 'title' | 'lobby' | 'select' | 'playing' | 'paused' | 'gameover';
 
 export type FighterAction =
@@ -261,6 +265,7 @@ export interface MatchState {
   roundWinnerSlot: number | 'draw' | null;
   hpMultiplier?: number;
   teamSize?: 1 | 2;
+  stageTheme?: StageTheme;
   fighters: FighterState[];
   projectiles: ProjectileState[];
   callouts: ComicCallout[];
@@ -284,6 +289,7 @@ export interface RoomSnapshot {
   status: 'waiting' | 'selecting' | 'playing' | 'finished';
   teamSize?: 1 | 2;
   hpMultiplier?: number;
+  stageTheme?: StageTheme;
   players: (RoomPlayerInfo | null)[];
 }
 
@@ -292,6 +298,7 @@ export type ClientMessage =
   | { type: 'join_room'; code: string; playerName: string }
   | { type: 'select_fighter'; fighterId: FighterId }
   | { type: 'set_hp_multiplier'; hpMultiplier: number }
+  | { type: 'set_stage_theme'; stageTheme: StageTheme }
   | { type: 'toggle_ready'; ready: boolean }
   | { type: 'input'; input: InputState }
   | { type: 'request_rematch' }

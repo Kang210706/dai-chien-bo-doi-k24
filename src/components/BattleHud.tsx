@@ -53,6 +53,8 @@ interface BattleHudProps {
   roomCode: string | null;
   muted: boolean;
   showTouchControls: boolean;
+  touchScale?: number;
+  touchOpacity?: number;
   onToggleMute: () => void;
   onToggleTouchControls: () => void;
   onPause: () => void;
@@ -66,6 +68,8 @@ export function BattleHud({
   roomCode,
   muted,
   showTouchControls,
+  touchScale = 1,
+  touchOpacity = 0.85,
   onToggleMute,
   onToggleTouchControls,
   onPause,
@@ -372,10 +376,13 @@ export function BattleHud({
       </div>
 
       {/* Bottom Area: Fixed rock-solid to bottom edge so NOTHING can ever push buttons! */}
-      <div className="fixed bottom-0 inset-x-0 z-20 px-2.5 sm:px-4 pb-[max(0.5rem,env(safe-area-inset-bottom))] mobile-landscape-pad pointer-events-none">
+      <div
+        className="fixed bottom-0 inset-x-0 z-20 px-2.5 sm:px-4 pb-[max(0.5rem,env(safe-area-inset-bottom))] mobile-landscape-pad pointer-events-none"
+        style={{ opacity: touchOpacity }}
+      >
       {showTouchControls ? (
         <div
-          style={{ touchAction: 'none' }}
+          style={{ touchAction: 'none', transform: `scale(${touchScale})`, transformOrigin: 'bottom center' }}
           className="w-full max-w-6xl mx-auto flex items-end justify-between gap-2 pb-1 px-1 pointer-events-auto touch-none select-none mobile-landscape-pad"
         >
           {/* Left Slide-Capable Directional Pad */}

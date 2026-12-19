@@ -11,6 +11,7 @@ import { ParticlePool } from './game/particles.ts';
 import { preloadStageAssets, renderMatchFrame, renderTitleIntroFrame } from './game/renderer.ts';
 import { FIGHTER_ROSTER, getFighterSpec } from './game/roster.ts';
 import type {
+  AiDifficulty,
   FighterId,
   GameMode,
   InputState,
@@ -18,6 +19,7 @@ import type {
   RoomSnapshot,
   ScreenState,
   ServerMessage,
+  StageTheme,
 } from './game/types.ts';
 import { RoomSocketClient } from './net/roomSocket.ts';
 import { normalizeRoomCode } from './shared/roomLogic.ts';
@@ -95,9 +97,34 @@ export default function App() {
   const [mode, setMode] = useState<GameMode>(() => (initialRoomParam.length >= 4 ? 'online' : 'ai'));
   const [p1Id, setP1Id] = useState<FighterId>('bo_khang');
   const [p2Id, setP2Id] = useState<FighterId>('chi_nho');
+  const [p3Id, setP3Id] = useState<FighterId>('thu_nginh');
+  const [p4Id, setP4Id] = useState<FighterId>('james_jesp');
   const [hpMultiplier, setHpMultiplier] = useState<number>(1);
-  const [activePickSlot, setActivePickSlot] = useState<0 | 1>(0);
+  const [stageTheme, setStageTheme] = useState<StageTheme>('sunset');
+  const [aiDifficulty, setAiDifficulty] = useState<AiDifficulty>('normal');
+  const [activePickSlot, setActivePickSlot] = useState<number>(0);
   const [muted, setMuted] = useState(false);
+  const [bgmMuted, setBgmMuted] = useState(false);
+  const [sfxMuted, setSfxMuted] = useState(false);
+  const [touchScale, setTouchScale] = useState<number>(() => {
+    try {
+      const v = Number(localStorage.getItem('k24_touch_scale'));
+      return v >= 0.8 && v <= 1.2 ? v : 1;
+    } catch { return 1; }
+  });
+  const [touchOpacity, setTouchOpacity] = useState<number>(() => {
+    try {
+      const v = Number(localStorage.getItem('k24_touch_opacity'));
+      return v >= 0.3 && v <= 1 ? v : 0.85;
+    } catch { return 0.85; }
+  });
+  const [stats, setStats] = useState<{ wins: number; losses: number; streak: number; bestStreak: number }>(() => {
+    try {
+      const raw = localStorage.getItem('k24_stats');
+      if (raw) return JSON.parse(raw);
+    } catch { /* ignore */ }
+    return { wins: 0, losses: 0, streak: 0, bestStreak: 0 };
+  });
   const [showTouchControls, setShowTouchControls] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
     return window.innerWidth < 900 || 'ontouchstart' in window;
@@ -127,6 +154,8 @@ export default function App() {
   const modeRef = useRef<GameMode>(mode);
   const onlineSlotRef = useRef<number | null>(onlineSlot);
   const onlineRoomRef = useRef<RoomSnapshot | null>(onlineRoom);
+  const stageThemeRef = useRef<StageTheme>(stageTheme);
+  const aiDifficultyRef = useRef<AiDifficulty>(aiDifficulty);
 
   const matchRef = useRef<MatchState>(createMatchState('bo_khang', 'chi_nho'));
   const demoMatchRef = useRef<MatchState>(createMatchState('chanh_tho', 'thu_nginh'));
@@ -182,6 +211,14 @@ export default function App() {
     onlineRoomRef.current = onlineRoom;
   }, [onlineRoom]);
 
+  useEffect(() => {
+    stageThemeRef.current = stageTheme;
+  }, [stageTheme]);
+
+  useEffect(() => {
+    aiDifficultyRef.current = aiDifficulty;
+  }, [aiDifficulty]);
+
   const getPlayerLabels = useCallback((): [string, string] => {
     const state = matchRef.current;
     const f0Name = getFighterSpec(state.fighters[0].fighterId).name;
@@ -202,19 +239,33 @@ export default function App() {
       const winFighterName = getFighterSpec(
         (state.fighters[winSlot] ?? state.fighters[0]).fighterId
       ).name;
+      const boName = winFighterName.startsWith('Bố ') ? `${winFighterName} vĩ đại` : `Bố ${winFighterName} vĩ đại`;
 
-      let headline = `Bố ${winFighterName} vĩ đại`;
+      let headline = boName;
       let sub = 'Bá chủ Đại chiến bố đời K24!';
+      let iWonForStats: boolean | null = null;
       if (modeRef.current === 'online' && onlineSlotRef.current !== null) {
         const myTeam = onlineSlotRef.current % 2;
         const winTeam = winSlot % 2;
         const iWon = winTeam === myTeam;
-        headline = iWon ? `Bố ${winFighterName} vĩ đại` : 'Gà vậy ba';
+        iWonForStats = iWon;
+        headline = iWon ? boName : 'Gà vậy ba';
         sub = `${winnerLabel} giành chiến thắng chung cuộc ${state.wins[0]} - ${state.wins[1]}.`;
       } else if (modeRef.current === 'ai' || modeRef.current === '2v2') {
         const winTeam = winSlot % 2;
-        headline = winTeam === 0 ? `Bố ${winFighterName} vĩ đại` : 'Gà vậy ba';
+        iWonForStats = winTeam === 0;
+        headline = winTeam === 0 ? boName : 'Gà vậy ba';
         sub = `${winnerLabel} thống trị Đại chiến bố đời K24.`;
+      }
+
+      if (iWonForStats !== null) {
+        setStats((prev) => {
+          const next = iWonForStats
+            ? { wins: prev.wins + 1, losses: prev.losses, streak: prev.streak + 1, bestStreak: Math.max(prev.bestStreak, prev.streak + 1) }
+            : { wins: prev.wins, losses: prev.losses + 1, streak: 0, bestStreak: prev.bestStreak };
+          try { localStorage.setItem('k24_stats', JSON.stringify(next)); } catch { /* ignore */ }
+          return next;
+        });
       }
 
       setEndSummary({
@@ -265,6 +316,7 @@ export default function App() {
           setOnlineSlot(msg.slot);
           setOnlineRoom(msg.room);
           if (msg.room.hpMultiplier) setHpMultiplier(msg.room.hpMultiplier);
+          if (msg.room.stageTheme) setStageTheme(msg.room.stageTheme);
           if (msg.room.players[0]) setP1Id(msg.room.players[0].fighterId);
           if (msg.room.players[1]) setP2Id(msg.room.players[1].fighterId);
           if (msg.room.status === 'selecting') {
@@ -277,6 +329,7 @@ export default function App() {
         if (msg.type === 'room_update') {
           setOnlineRoom(msg.room);
           if (msg.room.hpMultiplier) setHpMultiplier(msg.room.hpMultiplier);
+          if (msg.room.stageTheme) setStageTheme(msg.room.stageTheme);
           if (msg.room.players[0]) setP1Id(msg.room.players[0].fighterId);
           if (msg.room.players[1]) setP2Id(msg.room.players[1].fighterId);
           if (msg.room.status === 'selecting' && screenRef.current !== 'select') {
@@ -613,18 +666,19 @@ export default function App() {
             simAccum -= FIXED_DT;
             steps += 1;
             const [in0, in1Local] = readLocalInputs();
+            const diff = aiDifficultyRef.current;
             const stepInputs =
               modeRef.current === '2v2' && state.fighters.length >= 4
                 ? [
                     in0,
-                    computeBotInput(state, 1, aiBrainRef.current, FIXED_DT),
-                    computeBotInput(state, 2, aiBrain2Ref.current, FIXED_DT),
-                    computeBotInput(state, 3, aiBrain3Ref.current, FIXED_DT),
+                    computeBotInput(state, 1, aiBrainRef.current, FIXED_DT, diff),
+                    computeBotInput(state, 2, aiBrain2Ref.current, FIXED_DT, diff),
+                    computeBotInput(state, 3, aiBrain3Ref.current, FIXED_DT, diff),
                   ]
                 : [
                     in0,
                     modeRef.current === 'ai'
-                      ? computeBotInput(state, 1, aiBrainRef.current, FIXED_DT)
+                      ? computeBotInput(state, 1, aiBrainRef.current, FIXED_DT, diff)
                       : in1Local,
                   ];
 
@@ -659,7 +713,7 @@ export default function App() {
           }
         }
 
-        renderMatchFrame(ctx, width, height, state, particlesRef.current, timeSec);
+        renderMatchFrame(ctx, width, height, state, particlesRef.current, timeSec, { stageTheme: stageThemeRef.current });
 
         // Throttled HUD updates (~12Hz on mobile to save CPU for locked 60fps canvas!)
         hudSyncAccum += dt;
@@ -708,13 +762,9 @@ export default function App() {
       soundEngine.unlock();
       soundEngine.playClick();
       const extra2v2: [FighterId, FighterId] | undefined =
-        modeRef.current === '2v2'
-          ? [
-              FIGHTER_ROSTER[(FIGHTER_ROSTER.findIndex((f) => f.id === chosenP1) + 2) % FIGHTER_ROSTER.length].id,
-              FIGHTER_ROSTER[(FIGHTER_ROSTER.findIndex((f) => f.id === chosenP2) + 3) % FIGHTER_ROSTER.length].id,
-            ]
-          : undefined;
+        modeRef.current === '2v2' ? [p3Id, p4Id] : undefined;
       const fresh = createMatchState(chosenP1, chosenP2, mult, extra2v2);
+      fresh.stageTheme = stageThemeRef.current;
       matchRef.current = fresh;
       aiBrainRef.current = createBotBrain();
       aiBrain2Ref.current = createBotBrain();
@@ -733,7 +783,19 @@ export default function App() {
       setScreen('playing');
       window.setTimeout(() => canvasRef.current?.focus(), 20);
     },
-    [p1Id, p2Id, hpMultiplier, getPlayerLabels]
+    [p1Id, p2Id, p3Id, p4Id, hpMultiplier, getPlayerLabels]
+  );
+
+  const handleChangeStageTheme = useCallback(
+    (theme: StageTheme) => {
+      soundEngine.unlock();
+      soundEngine.playClick();
+      setStageTheme(theme);
+      if (mode === 'online') {
+        socketRef.current?.send({ type: 'set_stage_theme', stageTheme: theme });
+      }
+    },
+    [mode]
   );
 
   const handleChangeHpMultiplier = useCallback(
@@ -759,7 +821,9 @@ export default function App() {
         return;
       }
       if (activePickSlot === 0) setP1Id(id);
-      else setP2Id(id);
+      else if (activePickSlot === 1) setP2Id(id);
+      else if (activePickSlot === 2) setP3Id(id);
+      else setP4Id(id);
     },
     [mode, onlineSlot, activePickSlot]
   );
@@ -882,6 +946,7 @@ export default function App() {
       {screen === 'title' && (
         <TitleScreen
           muted={muted}
+          stats={stats}
           onToggleMute={handleToggleMute}
           onStartAI={() => {
             soundEngine.unlock();
@@ -931,6 +996,8 @@ export default function App() {
           mode={mode}
           p1Id={p1Id}
           p2Id={p2Id}
+          p3Id={p3Id}
+          p4Id={p4Id}
           activePickSlot={activePickSlot}
           onChangePickSlot={setActivePickSlot}
           onSelectFighter={handleSelectFighter}
@@ -939,6 +1006,10 @@ export default function App() {
           onBack={handleLeaveToTitle}
           hpMultiplier={hpMultiplier}
           onChangeHpMultiplier={handleChangeHpMultiplier}
+          stageTheme={stageTheme}
+          onChangeStageTheme={handleChangeStageTheme}
+          aiDifficulty={aiDifficulty}
+          onChangeAiDifficulty={setAiDifficulty}
           onlineRoom={onlineRoom}
           onlineSlot={onlineSlot}
           onToggleReady={handleToggleReady}
@@ -953,6 +1024,8 @@ export default function App() {
           roomCode={mode === 'online' && onlineRoom ? onlineRoom.code : null}
           muted={muted}
           showTouchControls={showTouchControls}
+          touchScale={touchScale}
+          touchOpacity={touchOpacity}
           onToggleMute={handleToggleMute}
           onToggleTouchControls={() => setShowTouchControls((v) => !v)}
           onPause={() => setScreen('paused')}
@@ -969,6 +1042,28 @@ export default function App() {
           maxCombo={matchRef.current.maxCombo}
           p1Name={hud.p1Name}
           p2Name={hud.p2Name}
+          bgmMuted={bgmMuted}
+          sfxMuted={sfxMuted}
+          touchScale={touchScale}
+          touchOpacity={touchOpacity}
+          onToggleBgm={() => {
+            const next = !bgmMuted;
+            soundEngine.setBgmMuted(next);
+            setBgmMuted(next);
+          }}
+          onToggleSfx={() => {
+            const next = !sfxMuted;
+            soundEngine.setSfxMuted(next);
+            setSfxMuted(next);
+          }}
+          onChangeTouchScale={(v) => {
+            setTouchScale(v);
+            try { localStorage.setItem('k24_touch_scale', String(v)); } catch { /* ignore */ }
+          }}
+          onChangeTouchOpacity={(v) => {
+            setTouchOpacity(v);
+            try { localStorage.setItem('k24_touch_opacity', String(v)); } catch { /* ignore */ }
+          }}
           onResume={() => setScreen('playing')}
           onRematch={handleRematch}
           onChangeFighters={() => setScreen('select')}

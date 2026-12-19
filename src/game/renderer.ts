@@ -1,13 +1,14 @@
 import { ARENA_PLATFORMS, ARENA_WIDTH, BOUNCE_PADS, GROUND_Y } from './engine.ts';
 import type { ParticlePool } from './particles.ts';
 import { getFighterSpec } from './roster.ts';
-import type { FighterId, FighterState, MatchState, ProjectileState } from './types.ts';
+import type { FighterId, FighterState, MatchState, ProjectileState, StageTheme } from './types.ts';
 
 let bgImage: HTMLImageElement | null = null;
 let bgLoaded = false;
 let cachedBgCanvas: HTMLCanvasElement | null = null;
 let cachedBgW = 0;
 let cachedBgH = 0;
+let cachedBgTheme: StageTheme = 'sunset';
 
 export function preloadStageAssets(): void {
   if (bgImage || typeof Image === 'undefined') return;
@@ -20,11 +21,11 @@ export function preloadStageAssets(): void {
   };
 }
 
-function ensureCachedBackdrop(viewW: number, viewH: number): HTMLCanvasElement | null {
+function ensureCachedBackdrop(viewW: number, viewH: number, theme: StageTheme = 'sunset'): HTMLCanvasElement | null {
   if (typeof document === 'undefined') return null;
   const padW = Math.ceil(viewW + 140);
   const padH = Math.ceil(viewH);
-  if (cachedBgCanvas && cachedBgW === padW && cachedBgH === padH) {
+  if (cachedBgCanvas && cachedBgW === padW && cachedBgH === padH && cachedBgTheme === theme) {
     return cachedBgCanvas;
   }
 
@@ -34,76 +35,164 @@ function ensureCachedBackdrop(viewW: number, viewH: number): HTMLCanvasElement |
   const octx = off.getContext('2d');
   if (!octx) return null;
 
-  // Vibrant Comic Sunset Rooftop Arena (cached once — blazing fast 60fps!)
-  const sky = octx.createLinearGradient(0, 0, 0, padH);
-  sky.addColorStop(0, '#1E1B4B');
-  sky.addColorStop(0.28, '#7C2D52');
-  sky.addColorStop(0.58, '#EA580C');
-  sky.addColorStop(0.76, '#FBBF24');
-  sky.addColorStop(1, '#1E293B');
-  octx.fillStyle = sky;
-  octx.fillRect(0, 0, padW, padH);
+  if (theme === 'pasture') {
+    // Sunny daytime green cow pasture ("Đồng Cỏ Chăn Bò"!)
+    const sky = octx.createLinearGradient(0, 0, 0, padH);
+    sky.addColorStop(0, '#0284C7');
+    sky.addColorStop(0.55, '#7DD3FC');
+    sky.addColorStop(0.76, '#E0F2FE');
+    sky.addColorStop(1, '#15803D');
+    octx.fillStyle = sky;
+    octx.fillRect(0, 0, padW, padH);
 
-  // Huge stylized comic sunset sun with subtle rings
-  const sunX = padW * 0.5;
-  const sunY = padH * 0.54;
-  const sunR = Math.min(padW, padH) * 0.24;
-  octx.fillStyle = 'rgba(253, 224, 71, 0.14)';
-  octx.beginPath();
-  octx.arc(sunX, sunY, sunR * 1.45, 0, Math.PI * 2);
-  octx.fill();
-  const sunGrad = octx.createLinearGradient(sunX, sunY - sunR, sunX, sunY + sunR);
-  sunGrad.addColorStop(0, '#FEF08A');
-  sunGrad.addColorStop(0.6, '#FB923C');
-  sunGrad.addColorStop(1, '#E11D48');
-  octx.fillStyle = sunGrad;
-  octx.beginPath();
-  octx.arc(sunX, sunY, sunR, 0, Math.PI * 2);
-  octx.fill();
+    // Bright happy daytime sun
+    octx.fillStyle = '#FEF08A';
+    octx.beginPath();
+    octx.arc(padW * 0.82, padH * 0.22, Math.min(padW, padH) * 0.11, 0, Math.PI * 2);
+    octx.fill();
 
-  // Retro sunset stripe cutouts on sun bottom
-  octx.fillStyle = '#9A3412';
-  for (let i = 0; i < 4; i++) {
-    const sy = sunY + sunR * (0.24 + i * 0.18);
-    octx.fillRect(sunX - sunR, sy, sunR * 2, 4 + i * 2.5);
-  }
+    // Rolling green pasture hills
+    octx.fillStyle = '#4ADE80';
+    octx.beginPath();
+    octx.moveTo(0, padH * 0.72);
+    octx.quadraticCurveTo(padW * 0.28, padH * 0.48, padW * 0.56, padH * 0.68);
+    octx.quadraticCurveTo(padW * 0.82, padH * 0.5, padW, padH * 0.66);
+    octx.lineTo(padW, padH);
+    octx.lineTo(0, padH);
+    octx.closePath();
+    octx.fill();
 
-  // Stylized Saigon / K24 City Skyline Silhouette with warm lit windows
-  octx.fillStyle = '#1E1B3A';
-  const buildings = [
-    [0.02, 0.24, 0.08], [0.1, 0.34, 0.07], [0.17, 0.2, 0.09],
-    [0.27, 0.38, 0.06], [0.34, 0.27, 0.08], [0.43, 0.18, 0.06],
-    [0.52, 0.22, 0.07], [0.6, 0.42, 0.065], [0.68, 0.26, 0.085],
-    [0.77, 0.35, 0.07], [0.85, 0.23, 0.08], [0.93, 0.3, 0.08],
-  ];
-  for (const [bx, bh, bw] of buildings) {
-    const x = bx * padW;
-    const w = bw * padW;
-    const h = bh * padH;
-    const y = padH * 0.8 - h;
-    octx.fillStyle = '#1E1B3A';
-    octx.fillRect(x, y, w, h + padH * 0.25);
-    // Warm lit window dots
-    octx.fillStyle = 'rgba(253, 224, 71, 0.45)';
-    for (let wy = y + 14; wy < padH * 0.72; wy += 18) {
-      for (let wx = x + 8; wx < x + w - 12; wx += 14) {
-        if (((wx * 7 + wy * 13) % 5) !== 0) {
-          octx.fillRect(wx, wy, 7, 9);
+    octx.fillStyle = '#22C55E';
+    octx.beginPath();
+    octx.moveTo(0, padH * 0.76);
+    octx.quadraticCurveTo(padW * 0.35, padH * 0.58, padW * 0.72, padH * 0.75);
+    octx.quadraticCurveTo(padW * 0.9, padH * 0.65, padW, padH * 0.72);
+    octx.lineTo(padW, padH);
+    octx.lineTo(0, padH);
+    octx.closePath();
+    octx.fill();
+
+    // Wooden farm fence
+    octx.fillStyle = '#92400E';
+    octx.fillRect(0, padH * 0.67, padW, 7);
+    octx.fillRect(0, padH * 0.71, padW, 7);
+    for (let fx = 20; fx < padW; fx += 72) {
+      octx.fillRect(fx, padH * 0.64, 10, padH * 0.16);
+    }
+  } else if (theme === 'neon') {
+    // Cyberpunk Midnight Neon Rooftop ("Sân Đêm Neon"!)
+    const sky = octx.createLinearGradient(0, 0, 0, padH);
+    sky.addColorStop(0, '#020617');
+    sky.addColorStop(0.42, '#1E1B4B');
+    sky.addColorStop(0.72, '#4C1D95');
+    sky.addColorStop(1, '#0F172A');
+    octx.fillStyle = sky;
+    octx.fillRect(0, 0, padW, padH);
+
+    // Glowing cyan/pink neon moon
+    octx.fillStyle = 'rgba(232, 121, 249, 0.22)';
+    octx.beginPath();
+    octx.arc(padW * 0.5, padH * 0.45, Math.min(padW, padH) * 0.26, 0, Math.PI * 2);
+    octx.fill();
+    const moonGrad = octx.createLinearGradient(0, padH * 0.25, 0, padH * 0.65);
+    moonGrad.addColorStop(0, '#38BDF8');
+    moonGrad.addColorStop(1, '#EC4899');
+    octx.fillStyle = moonGrad;
+    octx.beginPath();
+    octx.arc(padW * 0.5, padH * 0.45, Math.min(padW, padH) * 0.18, 0, Math.PI * 2);
+    octx.fill();
+
+    // Neon skyline with glowing magenta/cyan window strips
+    const buildings = [
+      [0.02, 0.28, 0.08], [0.1, 0.39, 0.07], [0.17, 0.25, 0.09],
+      [0.27, 0.43, 0.06], [0.34, 0.31, 0.08], [0.43, 0.22, 0.06],
+      [0.52, 0.26, 0.07], [0.6, 0.46, 0.065], [0.68, 0.3, 0.085],
+      [0.77, 0.39, 0.07], [0.85, 0.27, 0.08], [0.93, 0.34, 0.08],
+    ];
+    for (const [bx, bh, bw] of buildings) {
+      const x = bx * padW;
+      const w = bw * padW;
+      const h = bh * padH;
+      const y = padH * 0.8 - h;
+      octx.fillStyle = '#090D16';
+      octx.fillRect(x, y, w, h + padH * 0.25);
+      octx.strokeStyle = Math.round(bx * 10) % 2 === 0 ? '#38BDF8' : '#E879F9';
+      octx.lineWidth = 2;
+      octx.strokeRect(x, y, w, h + padH * 0.25);
+    }
+
+    const railY = padH * 0.66;
+    octx.fillStyle = '#050814';
+    octx.fillRect(0, railY, padW, padH * 0.35);
+    octx.fillStyle = '#22D3EE';
+    octx.fillRect(0, railY - 4, padW, 4);
+  } else {
+    // Vibrant Comic Sunset Rooftop Arena ("Hoàng Hôn K24"!)
+    const sky = octx.createLinearGradient(0, 0, 0, padH);
+    sky.addColorStop(0, '#1E1B4B');
+    sky.addColorStop(0.28, '#7C2D52');
+    sky.addColorStop(0.58, '#EA580C');
+    sky.addColorStop(0.76, '#FBBF24');
+    sky.addColorStop(1, '#1E293B');
+    octx.fillStyle = sky;
+    octx.fillRect(0, 0, padW, padH);
+
+    // Huge stylized comic sunset sun with subtle rings
+    const sunX = padW * 0.5;
+    const sunY = padH * 0.54;
+    const sunR = Math.min(padW, padH) * 0.24;
+    octx.fillStyle = 'rgba(253, 224, 71, 0.14)';
+    octx.beginPath();
+    octx.arc(sunX, sunY, sunR * 1.45, 0, Math.PI * 2);
+    octx.fill();
+    const sunGrad = octx.createLinearGradient(sunX, sunY - sunR, sunX, sunY + sunR);
+    sunGrad.addColorStop(0, '#FEF08A');
+    sunGrad.addColorStop(0.6, '#FB923C');
+    sunGrad.addColorStop(1, '#E11D48');
+    octx.fillStyle = sunGrad;
+    octx.beginPath();
+    octx.arc(sunX, sunY, sunR, 0, Math.PI * 2);
+    octx.fill();
+
+    octx.fillStyle = '#9A3412';
+    for (let i = 0; i < 4; i++) {
+      const sy = sunY + sunR * (0.24 + i * 0.18);
+      octx.fillRect(sunX - sunR, sy, sunR * 2, 4 + i * 2.5);
+    }
+
+    const buildings = [
+      [0.02, 0.24, 0.08], [0.1, 0.34, 0.07], [0.17, 0.2, 0.09],
+      [0.27, 0.38, 0.06], [0.34, 0.27, 0.08], [0.43, 0.18, 0.06],
+      [0.52, 0.22, 0.07], [0.6, 0.42, 0.065], [0.68, 0.26, 0.085],
+      [0.77, 0.35, 0.07], [0.85, 0.23, 0.08], [0.93, 0.3, 0.08],
+    ];
+    for (const [bx, bh, bw] of buildings) {
+      const x = bx * padW;
+      const w = bw * padW;
+      const h = bh * padH;
+      const y = padH * 0.8 - h;
+      octx.fillStyle = '#1E1B3A';
+      octx.fillRect(x, y, w, h + padH * 0.25);
+      octx.fillStyle = 'rgba(253, 224, 71, 0.45)';
+      for (let wy = y + 14; wy < padH * 0.72; wy += 18) {
+        for (let wx = x + 8; wx < x + w - 12; wx += 14) {
+          if (((wx * 7 + wy * 13) % 5) !== 0) {
+            octx.fillRect(wx, wy, 7, 9);
+          }
         }
       }
     }
-  }
 
-  // Stadium parapet railing wall behind fighting floor
-  const railY = padH * 0.66;
-  octx.fillStyle = '#0F172A';
-  octx.fillRect(0, railY, padW, padH * 0.35);
-  octx.fillStyle = '#334155';
-  octx.fillRect(0, railY - 6, padW, 8);
+    const railY = padH * 0.66;
+    octx.fillStyle = '#0F172A';
+    octx.fillRect(0, railY, padW, padH * 0.35);
+    octx.fillStyle = '#334155';
+    octx.fillRect(0, railY - 6, padW, 8);
+  }
 
   // Subtle top atmospheric scrim for crisp HUD legibility
   const topScrim = octx.createLinearGradient(0, 0, 0, padH * 0.24);
-  topScrim.addColorStop(0, 'rgba(9, 13, 28, 0.62)');
+  topScrim.addColorStop(0, 'rgba(9, 13, 28, 0.56)');
   topScrim.addColorStop(1, 'rgba(9, 13, 28, 0)');
   octx.fillStyle = topScrim;
   octx.fillRect(0, 0, padW, padH * 0.24);
@@ -111,6 +200,7 @@ function ensureCachedBackdrop(viewW: number, viewH: number): HTMLCanvasElement |
   cachedBgCanvas = off;
   cachedBgW = padW;
   cachedBgH = padH;
+  cachedBgTheme = theme;
   return off;
 }
 
@@ -143,9 +233,10 @@ function drawStageBackdrop(
   camOffsetX: number,
   timeSec: number,
   ultFlashTimer: number,
-  ultFlashColor: string
+  ultFlashColor: string,
+  stageTheme: StageTheme = 'sunset'
 ): void {
-  const cached = ensureCachedBackdrop(viewW, viewH);
+  const cached = ensureCachedBackdrop(viewW, viewH, stageTheme);
   if (cached) {
     const parallaxX = Math.max(-65, Math.min(65, -camOffsetX * 0.14));
     ctx.drawImage(cached, -70 + parallaxX, 0);
@@ -1817,7 +1908,7 @@ export function renderMatchFrame(
   state: MatchState,
   particles: ParticlePool,
   timeSec: number,
-  renderOpts?: { hideCallouts?: boolean; cameraBiasX?: number }
+  renderOpts?: { hideCallouts?: boolean; cameraBiasX?: number; stageTheme?: StageTheme }
 ): void {
   preloadStageAssets();
 
@@ -1856,7 +1947,8 @@ export function renderMatchFrame(
     camOffsetX,
     timeSec,
     state.ultFlashTimer,
-    state.ultFlashColor
+    state.ultFlashColor,
+    renderOpts?.stageTheme ?? state.stageTheme ?? 'sunset'
   );
 
   ctx.save();

@@ -36,6 +36,7 @@ interface GameRoom {
   status: 'waiting' | 'selecting' | 'playing' | 'finished';
   teamSize: 1 | 2;
   hpMultiplier: number;
+  stageTheme: 'sunset' | 'neon' | 'pasture';
   players: (ConnectedPlayer | null)[];
   match: MatchState | null;
   pendingEvents: MatchEvent[];
@@ -122,6 +123,7 @@ function toRoomSnapshot(room: GameRoom): RoomSnapshot {
     status: room.status,
     teamSize: room.teamSize,
     hpMultiplier: room.hpMultiplier,
+    stageTheme: room.stageTheme,
     players: room.players.map(mapPlayer),
   };
 }
@@ -287,6 +289,7 @@ async function startServer(): Promise<void> {
           status: 'waiting',
           teamSize,
           hpMultiplier: 1,
+          stageTheme: 'sunset',
           players: slots,
           match: null,
           pendingEvents: [],
@@ -361,6 +364,16 @@ async function startServer(): Promise<void> {
         const nextMult = allowed.includes(Number(msg.hpMultiplier)) ? Number(msg.hpMultiplier) : 1;
         room.hpMultiplier = nextMult;
         broadcastRoomUpdate(room);
+        return;
+      }
+
+      if (msg.type === 'set_stage_theme') {
+        if (room.status === 'playing') return;
+        const allowed = new Set(['sunset', 'neon', 'pasture']);
+        if (allowed.has(msg.stageTheme)) {
+          room.stageTheme = msg.stageTheme;
+          broadcastRoomUpdate(room);
+        }
         return;
       }
 

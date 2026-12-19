@@ -1984,8 +1984,10 @@ export function stepMatch(
 
   if (state.phase === 'round_end') {
     state.phaseTimer -= dt;
+    // Dramatic Slow-Mo K.O. for the first ~0.8s after finishing blow!
+    const koDt = state.phaseTimer > 1.3 ? dt * 0.28 : dt;
     for (const f of state.fighters) {
-      stepFighter(state, f, getLivingNearestOpponent(state, f), emptyInput(), dt);
+      stepFighter(state, f, getLivingNearestOpponent(state, f), emptyInput(), koDt);
     }
     if (state.phaseTimer <= 0) {
       if (state.wins[0] >= WINS_NEEDED || state.wins[1] >= WINS_NEEDED) {

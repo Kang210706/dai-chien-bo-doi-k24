@@ -3,6 +3,8 @@ import type { MatchEvent, MatchEventType } from './types.ts';
 class SoundEngine {
   private ctx: AudioContext | null = null;
   private muted = false;
+  private bgmMuted = false;
+  private sfxMuted = false;
   private bgmInterval: number | null = null;
   private bgmStep = 0;
 
@@ -29,6 +31,24 @@ class SoundEngine {
     if (mute) {
       this.stopBgm();
     }
+  }
+
+  setBgmMuted(mute: boolean): void {
+    this.bgmMuted = mute;
+    if (mute) this.stopBgm();
+    else if (!this.muted) this.startBgm();
+  }
+
+  setSfxMuted(mute: boolean): void {
+    this.sfxMuted = mute;
+  }
+
+  isBgmMuted(): boolean {
+    return this.bgmMuted;
+  }
+
+  isSfxMuted(): boolean {
+    return this.sfxMuted;
   }
 
   isMuted(): boolean {
@@ -93,6 +113,7 @@ class SoundEngine {
   }
 
   playEvent(ev: MatchEvent): void {
+    if (this.sfxMuted) return;
     this.playSoundType(ev.type);
   }
 
@@ -231,7 +252,7 @@ class SoundEngine {
   }
 
   startBgm(): void {
-    if (this.muted || this.bgmInterval !== null || typeof window === 'undefined') return;
+    if (this.muted || this.bgmMuted || this.bgmInterval !== null || typeof window === 'undefined') return;
     const bassNotes = [110, 110, 130.8, 146.8, 110, 110, 164.8, 146.8];
     const leadNotes = [440, 0, 523.25, 587.3, 659.25, 0, 587.3, 523.25];
     this.bgmInterval = window.setInterval(() => {

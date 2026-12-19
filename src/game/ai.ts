@@ -1,5 +1,5 @@
 import { emptyInput } from './engine.ts';
-import type { InputState, MatchState } from './types.ts';
+import type { AiDifficulty, InputState, MatchState } from './types.ts';
 
 export interface BotBrain {
   decisionTimer: number;
@@ -19,10 +19,15 @@ export function computeBotInput(
   state: MatchState,
   botSlot: number,
   brain: BotBrain,
-  dt: number
+  dt: number,
+  difficulty: AiDifficulty = 'normal'
 ): InputState {
   const input = emptyInput();
   if (state.phase !== 'fighting') return input;
+
+  const isEasy = difficulty === 'easy';
+  const isHard = difficulty === 'hard';
+  const reactionMult = isEasy ? 0.35 : isHard ? 1.55 : 1.0;
 
   const self = state.fighters[botSlot];
   if (!self || self.action === 'ko') return input;
@@ -55,13 +60,15 @@ export function computeBotInput(
       input.skill2 = true;
       return input;
     }
-    if (brain.jumpCooldown <= 0 && self.grounded && Math.random() < 0.45) {
+    if (brain.jumpCooldown <= 0 && self.grounded && Math.random() < (isEasy ? 0.15 : isHard ? 0.65 : 0.45)) {
       input.jump = true;
-      brain.jumpCooldown = 1.1;
+      brain.jumpCooldown = isHard ? 0.75 : 1.1;
       return input;
     }
-    input.block = true;
-    return input;
+    if (!isEasy || Math.random() < 0.35) {
+      input.block = true;
+      return input;
+    }
   }
 
   if (brain.decisionTimer <= 0) {
@@ -97,19 +104,19 @@ export function computeBotInput(
   }
 
   // Fire Ultimate when ready and reasonably aligned
-  if (self.energy >= self.maxEnergy && dist < 560 && Math.random() < 0.14) {
+  if (self.energy >= self.maxEnergy && dist < 560 && Math.random() < 0.14 * reactionMult) {
     input.ult = true;
     return input;
   }
 
   // Skill 1 usage (ranged/gap-close)
-  if (self.cdSkill1 <= 0 && dist < 440 && dist > 65 && Math.random() < 0.08) {
+  if (self.cdSkill1 <= 0 && dist < 440 && dist > 65 && Math.random() < 0.08 * reactionMult) {
     input.skill1 = true;
     return input;
   }
 
   // Skill 2 usage (defensive, mobility, or traps)
-  if (self.cdSkill2 <= 0 && Math.random() < 0.055) {
+  if (self.cdSkill2 <= 0 && Math.random() < 0.055 * reactionMult) {
     if (self.fighterId === 'lay' && self.hp < self.maxHp * 0.75) {
       input.skill2 = true;
       return input;
@@ -121,7 +128,7 @@ export function computeBotInput(
   }
 
   // Close-range melee
-  if (dist <= 98 && Math.random() < 0.24) {
+  if (dist <= 98 && Math.random() < 0.24 * reactionMult) {
     input.attack = true;
   }
 

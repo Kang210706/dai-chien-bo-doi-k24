@@ -1305,29 +1305,6 @@ function drawFighterBody(
     ctx.restore();
   }
 
-  // Subtle owner/team identification halo & tag on every projectile so combat is NEVER confusing!
-  const pTeam = p.ownerTeam ?? (p.ownerSlot % 2 === 0 ? 0 : 1);
-  const teamColor = pTeam === 0 ? '#38BDF8' : '#FB7185';
-  ctx.save();
-  ctx.strokeStyle = teamColor;
-  ctx.lineWidth = 2.5;
-  ctx.globalAlpha = 0.72;
-  ctx.setLineDash([6, 4]);
-  ctx.beginPath();
-  ctx.arc(0, 0, Math.min(54, Math.max(22, p.radius * 0.92)), 0, Math.PI * 2);
-  ctx.stroke();
-  ctx.setLineDash([]);
-  ctx.globalAlpha = 0.95;
-  ctx.fillStyle = teamColor;
-  drawRoundedRect(ctx, -14, -p.radius - 22, 28, 15, 5);
-  ctx.fill();
-  ctx.fillStyle = '#071117';
-  ctx.font = '900 10px "JetBrains Mono", monospace';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(`P${p.ownerSlot + 1}`, 0, -p.radius - 14.5);
-  ctx.restore();
-
   ctx.restore();
 }
 
@@ -2012,29 +1989,6 @@ export function renderMatchFrame(
     }
   }
 
-  // Subtle owner/team identification halo & tag on every projectile so combat is NEVER confusing!
-  const pTeam = p.ownerTeam ?? (p.ownerSlot % 2 === 0 ? 0 : 1);
-  const teamColor = pTeam === 0 ? '#38BDF8' : '#FB7185';
-  ctx.save();
-  ctx.strokeStyle = teamColor;
-  ctx.lineWidth = 2.5;
-  ctx.globalAlpha = 0.72;
-  ctx.setLineDash([6, 4]);
-  ctx.beginPath();
-  ctx.arc(0, 0, Math.min(54, Math.max(22, p.radius * 0.92)), 0, Math.PI * 2);
-  ctx.stroke();
-  ctx.setLineDash([]);
-  ctx.globalAlpha = 0.95;
-  ctx.fillStyle = teamColor;
-  drawRoundedRect(ctx, -14, -p.radius - 22, 28, 15, 5);
-  ctx.fill();
-  ctx.fillStyle = '#071117';
-  ctx.font = '900 10px "JetBrains Mono", monospace';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(`P${p.ownerSlot + 1}`, 0, -p.radius - 14.5);
-  ctx.restore();
-
   ctx.restore();
 }
 
@@ -2208,29 +2162,6 @@ export function renderTitleIntroFrame(
   ctx.fillText('ỌE! THÚI QUÁ!', tireX, -138 + Math.sin(timeSec * 12) * 5);
   ctx.restore();
 
-  // Subtle owner/team identification halo & tag on every projectile so combat is NEVER confusing!
-  const pTeam = p.ownerTeam ?? (p.ownerSlot % 2 === 0 ? 0 : 1);
-  const teamColor = pTeam === 0 ? '#38BDF8' : '#FB7185';
-  ctx.save();
-  ctx.strokeStyle = teamColor;
-  ctx.lineWidth = 2.5;
-  ctx.globalAlpha = 0.72;
-  ctx.setLineDash([6, 4]);
-  ctx.beginPath();
-  ctx.arc(0, 0, Math.min(54, Math.max(22, p.radius * 0.92)), 0, Math.PI * 2);
-  ctx.stroke();
-  ctx.setLineDash([]);
-  ctx.globalAlpha = 0.95;
-  ctx.fillStyle = teamColor;
-  drawRoundedRect(ctx, -14, -p.radius - 22, 28, 15, 5);
-  ctx.fill();
-  ctx.fillStyle = '#071117';
-  ctx.font = '900 10px "JetBrains Mono", monospace';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(`P${p.ownerSlot + 1}`, 0, -p.radius - 14.5);
-  ctx.restore();
-
   ctx.restore();
 }
 
@@ -2283,28 +2214,6 @@ export function renderFighterPortrait(
     squashY: 1,
     actionProgress: 0,
   });
-  // Subtle owner/team identification halo & tag on every projectile so combat is NEVER confusing!
-  const pTeam = p.ownerTeam ?? (p.ownerSlot % 2 === 0 ? 0 : 1);
-  const teamColor = pTeam === 0 ? '#38BDF8' : '#FB7185';
-  ctx.save();
-  ctx.strokeStyle = teamColor;
-  ctx.lineWidth = 2.5;
-  ctx.globalAlpha = 0.72;
-  ctx.setLineDash([6, 4]);
-  ctx.beginPath();
-  ctx.arc(0, 0, Math.min(54, Math.max(22, p.radius * 0.92)), 0, Math.PI * 2);
-  ctx.stroke();
-  ctx.setLineDash([]);
-  ctx.globalAlpha = 0.95;
-  ctx.fillStyle = teamColor;
-  drawRoundedRect(ctx, -14, -p.radius - 22, 28, 15, 5);
-  ctx.fill();
-  ctx.fillStyle = '#071117';
-  ctx.font = '900 10px "JetBrains Mono", monospace';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(`P${p.ownerSlot + 1}`, 0, -p.radius - 14.5);
-  ctx.restore();
 
   ctx.restore();
 }

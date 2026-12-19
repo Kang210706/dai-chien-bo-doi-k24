@@ -2316,49 +2316,63 @@ export function renderTitleIntroFrame(
   timeSec: number,
   lowQuality = false
 ): void {
-  // 4-Act Hollywood Superhero Movie Trailer Loop (6.8s)!
-  const trailerT = timeSec % 6.8;
-  const isAct1 = trailerT < 1.9;        // Epic Mid-Air Charge + Lightning Clash (Chí Nho vs Bố Khang)
-  const isAct2 = trailerT >= 1.9 && trailerT < 3.4; // Slow-Mo Impact Explosion + Shockwave Freeze!
-  const isAct3 = trailerT >= 3.4 && trailerT < 5.1; // Comedy Drop: Thụ Nginh TỦM! into Tire Face!
-  // Act 4 (5.1 - 6.8s): Hero Rooftop Lineup + Lens Flare!
+  // 5-Act Hollywood Blockbuster Movie Trailer Loop (10.0s) — ALL 10 fighters, ALL 3 stages!
+  const LOOP = 10.0;
+  const CUT1 = 2.0;  // Act 1 -> 2: Mid-Air Clash Freeze + Spider-Verse Impact Flash
+  const CUT2 = 3.6;  // Act 2 -> 3: Chaos Montage (Đạt Mít, Lấy, James Jesp on Pasture!)
+  const CUT3 = 5.3;  // Act 3 -> 4: Comedy Drop (Thụ Nginh TỦM! into Bủ Ngao Tire Face!)
+  const CUT4 = 7.1;  // Act 4 -> 5: Avengers-Style V-Formation Hero Finale!
 
-  // Per-act backdrop mood shifts make each cut hit like a real movie trailer!
-  const stageTheme: StageTheme = isAct1 || isAct2 ? 'neon' : 'sunset';
-  const stageAccent = isAct1 || isAct2 ? '#FDE047' : isAct3 ? '#84CC16' : '#38BDF8';
+  const trailerT = timeSec % LOOP;
+  const actIdx = trailerT < CUT1 ? 0 : trailerT < CUT2 ? 1 : trailerT < CUT3 ? 2 : trailerT < CUT4 ? 3 : 4;
+  const actStart = [0, CUT1, CUT2, CUT3, CUT4][actIdx];
+  const actDur = [CUT1, CUT2 - CUT1, CUT3 - CUT2, CUT4 - CUT3, LOOP - CUT4][actIdx];
+  const actP = Math.max(0, Math.min(1, (trailerT - actStart) / actDur));
+
+  // Instant zero-cost per-theme backdrop switch via cachedBgMap!
+  const stageTheme: StageTheme = actIdx <= 1 ? 'neon' : actIdx === 2 ? 'pasture' : 'sunset';
+  const stageAccent =
+    actIdx <= 1 ? '#FDE047' : actIdx === 2 ? '#38BDF8' : actIdx === 3 ? '#84CC16' : '#FB923C';
   drawStageBackdrop(
     ctx,
     width,
     height,
-    Math.sin(timeSec * 0.45) * 48,
+    Math.sin(timeSec * 0.5) * 52,
     timeSec,
-    isAct2 ? 0.55 : 0,
+    actIdx === 1 ? 0.6 * (1 - actP * 0.5) : actIdx === 4 ? 0.14 : 0,
     stageAccent,
     stageTheme,
     lowQuality
   );
 
+  // Brief monochrome/high-contrast impact frame on the exact clash instant (SF6 / Spider-Verse feel!)
+  const isImpactFrame = actIdx === 1 && actP < 0.085;
+  if (isImpactFrame) {
+    ctx.fillStyle = actP < 0.04 ? 'rgba(255, 255, 255, 0.85)' : 'rgba(15, 23, 42, 0.88)';
+    ctx.fillRect(0, 0, width, height);
+  }
+
   // Sweeping cinema volumetric spotlights matched to current act mood
-  if (!lowQuality) {
+  if (!lowQuality && !isImpactFrame) {
     ctx.save();
-    ctx.globalAlpha = isAct1 || isAct2 ? 0.16 : 0.14;
-    const s1 = width * 0.65 + Math.sin(timeSec * 0.9) * width * 0.14;
-    ctx.fillStyle = isAct3 ? '#BEF264' : isAct1 || isAct2 ? '#F43F5E' : '#38BDF8';
+    ctx.globalAlpha = actIdx === 4 ? 0.2 : actIdx <= 1 ? 0.16 : 0.13;
+    const s1 = width * 0.65 + Math.sin(timeSec * 1.1) * width * 0.16;
+    ctx.fillStyle = actIdx === 3 ? '#BEF264' : actIdx <= 1 ? '#F43F5E' : actIdx === 2 ? '#FDE047' : '#38BDF8';
     ctx.beginPath();
-    ctx.moveTo(width * 0.35, 0);
-    ctx.lineTo(width * 0.42, 0);
-    ctx.lineTo(s1 + 140, height);
-    ctx.lineTo(s1 - 120, height);
+    ctx.moveTo(width * 0.3, 0);
+    ctx.lineTo(width * 0.4, 0);
+    ctx.lineTo(s1 + 150, height);
+    ctx.lineTo(s1 - 130, height);
     ctx.closePath();
     ctx.fill();
 
-    const s2 = width * 0.72 + Math.cos(timeSec * 0.7) * width * 0.12;
-    ctx.fillStyle = '#FDE047';
+    const s2 = width * 0.7 + Math.cos(timeSec * 0.85) * width * 0.15;
+    ctx.fillStyle = actIdx === 4 ? '#FDE047' : '#FBBF24';
     ctx.beginPath();
-    ctx.moveTo(width * 0.92, 0);
+    ctx.moveTo(width * 0.9, 0);
     ctx.lineTo(width * 0.98, 0);
-    ctx.lineTo(s2 + 120, height);
-    ctx.lineTo(s2 - 140, height);
+    ctx.lineTo(s2 + 130, height);
+    ctx.lineTo(s2 - 150, height);
     ctx.closePath();
     ctx.fill();
     ctx.restore();
@@ -2372,120 +2386,156 @@ export function renderTitleIntroFrame(
     ? Math.min(width / 500, height / 900, 0.86)
     : Math.min(width / 1180, height / 640, 1.44);
 
-  // Smooth trailer flash cut between acts
-  const actEdge = Math.min(
-    Math.abs(trailerT - 1.9),
-    Math.abs(trailerT - 3.4),
-    Math.abs(trailerT - 5.1),
-    Math.min(trailerT, 6.8 - trailerT)
-  );
-  const cutFlash = actEdge < 0.14 ? (1 - actEdge / 0.14) * 0.72 : 0;
+  // Whip-pan camera offset & white flash right at each act boundary
+  const distToEdge = Math.min(trailerT - actStart, actStart + actDur - trailerT);
+  const cutFlash = distToEdge < 0.11 ? (1 - distToEdge / 0.11) * 0.78 : 0;
+  const whipX = trailerT - actStart < 0.16 ? (1 - (trailerT - actStart) / 0.16) * (actIdx % 2 === 0 ? -90 : 90) : 0;
 
-  // Floating cinema embers drifting upward across all acts
-  if (!lowQuality) {
+  // Floating cinema embers / gold dust drifting across all acts
+  if (!lowQuality && !isImpactFrame) {
     ctx.save();
-    for (let i = 0; i < 18; i++) {
-      const ex = ((i * 197 + timeSec * (35 + (i % 5) * 14)) % (width + 40)) - 20;
-      const ey = height - ((i * 131 + timeSec * (65 + (i % 4) * 22)) % (height + 40));
-      ctx.fillStyle = i % 3 === 0 ? '#FDE047' : i % 3 === 1 ? '#FB923C' : '#38BDF8';
-      ctx.globalAlpha = 0.55;
+    for (let i = 0; i < 24; i++) {
+      const ex = ((i * 197 + timeSec * (38 + (i % 5) * 16)) % (width + 40)) - 20;
+      const ey = height - ((i * 131 + timeSec * (68 + (i % 4) * 24)) % (height + 40));
+      ctx.fillStyle =
+        actIdx === 3
+          ? i % 2 === 0 ? '#BEF264' : '#84CC16'
+          : i % 3 === 0 ? '#FDE047' : i % 3 === 1 ? '#FB923C' : '#38BDF8';
+      ctx.globalAlpha = 0.58;
       ctx.beginPath();
-      ctx.arc(ex, ey, 1.8 + (i % 3) * 1.1, 0, Math.PI * 2);
+      ctx.arc(ex, ey, 1.6 + (i % 3) * 1.2, 0, Math.PI * 2);
       ctx.fill();
     }
     ctx.restore();
   }
 
   ctx.save();
-  if (isAct1 || isAct2) {
-    // Dynamic push-in zoom + micro tremor during clash!
-    const actP = isAct1 ? trailerT / 1.9 : (trailerT - 1.9) / 1.5;
-    const zoom = isAct1 ? 1 + actP * 0.14 : 1.18 + Math.sin(actP * Math.PI) * 0.06;
-    const tx = isAct2 ? Math.sin(timeSec * 52) * 8 : 0;
-    const ty = isAct2 ? Math.cos(timeSec * 47) * 6 : 0;
-    ctx.translate(centerX + tx, groundY + ty);
-    ctx.rotate(isAct1 ? -0.032 : 0.018);
+  if (actIdx === 0 || actIdx === 1) {
+    // ACTS 1 & 2: Dynamic Thunder Charge + Speed-Ramped Afterimages -> Spider-Verse Impact Freeze!
+    const isAct1 = actIdx === 0;
+    const zoom = isAct1 ? 1 + actP * 0.15 : 1.18 + Math.sin(actP * Math.PI) * 0.07;
+    const tx = !isAct1 ? Math.sin(timeSec * 60) * (10 * (1 - actP * 0.5)) : 0;
+    const ty = !isAct1 ? Math.cos(timeSec * 53) * (7 * (1 - actP * 0.5)) : 0;
+    ctx.translate(centerX + whipX + tx, groundY + ty);
+    ctx.rotate(isAct1 ? -0.036 : 0.02);
     ctx.scale(baseScale * zoom, baseScale * zoom);
 
-    // Stormy radial action lines converging at clash point!
+    // Rotating radial speed lines focusing squarely onto clash point
     if (!lowQuality) {
       ctx.save();
-      ctx.strokeStyle = isAct2 ? 'rgba(253, 224, 71, 0.5)' : 'rgba(255, 255, 255, 0.22)';
-      ctx.lineWidth = isAct2 ? 4 : 2.5;
-      for (let i = 0; i < 20; i++) {
-        const a = (i * Math.PI * 2) / 20 + timeSec * (isAct2 ? 0.6 : 2.2);
-        const r0 = isAct2 ? 45 + actP * 110 : 75;
+      ctx.strokeStyle = isImpactFrame
+        ? '#071117'
+        : !isAct1
+          ? 'rgba(253, 224, 71, 0.56)'
+          : 'rgba(255, 255, 255, 0.25)';
+      ctx.lineWidth = !isAct1 ? 4.2 : 2.6;
+      for (let i = 0; i < 24; i++) {
+        const a = (i * Math.PI * 2) / 24 + timeSec * (!isAct1 ? 0.5 : 2.6);
+        const r0 = !isAct1 ? 40 + actP * 125 : 70;
         ctx.beginPath();
         ctx.moveTo(Math.cos(a) * r0, -108 + Math.sin(a) * r0);
-        ctx.lineTo(Math.cos(a) * 380, -108 + Math.sin(a) * 380);
+        ctx.lineTo(Math.cos(a) * 400, -108 + Math.sin(a) * 400);
         ctx.stroke();
       }
       ctx.restore();
     }
 
-    // Jagged Hollywood lightning bolt slamming between fighters!
-    if (isAct2 || trailerT > 1.35) {
+    // Twin jagged Hollywood lightning bolts slamming into the arena
+    if (!isAct1 || trailerT > 1.25) {
       ctx.save();
-      ctx.strokeStyle = '#FEF08A';
-      ctx.lineWidth = isAct2 ? 7 : 4;
-      ctx.beginPath();
-      ctx.moveTo(0, -340);
-      ctx.lineTo(-22, -230);
-      ctx.lineTo(18, -175);
-      ctx.lineTo(-10, -110);
-      ctx.lineTo(24, -40);
-      ctx.stroke();
-      ctx.strokeStyle = '#FFFFFF';
-      ctx.lineWidth = 2.5;
-      ctx.stroke();
+      const bolts = [
+        [0, -340, -24, -230, 20, -172, -12, -108, 22, -32],
+        [-78, -320, -52, -220, -82, -155, -24, -104, 0, -68],
+      ];
+      for (const b of bolts) {
+        ctx.strokeStyle = isImpactFrame ? '#38BDF8' : '#FEF08A';
+        ctx.lineWidth = !isAct1 ? 7 : 4;
+        ctx.beginPath();
+        ctx.moveTo(b[0], b[1]);
+        ctx.lineTo(b[2], b[3]);
+        ctx.lineTo(b[4], b[5]);
+        ctx.lineTo(b[6], b[7]);
+        ctx.lineTo(b[8], b[9]);
+        ctx.stroke();
+        ctx.strokeStyle = '#FFFFFF';
+        ctx.lineWidth = 2.4;
+        ctx.stroke();
+      }
       ctx.restore();
     }
 
-    // Fighter distances: rushing toward center -> frozen mid-air clash!
-    const sep = isAct1 ? 260 - Math.pow(actP, 1.5) * 185 : 75 + actP * 18;
-    const airY = isAct1 ? -Math.sin(actP * Math.PI * 0.5) * 60 : -62 - Math.sin(actP * Math.PI) * 14;
+    // Fighters rushing together with afterimage ghosts
+    const sep = isAct1 ? 265 - Math.pow(actP, 1.45) * 192 : 73 + actP * 18;
+    const airY = isAct1 ? -Math.sin(actP * Math.PI * 0.5) * 62 : -64 - Math.sin(actP * Math.PI) * 16;
 
-    // Dual superhero charge speed trails behind Bố Khang (gold) and Chí Nho (rose/cyan)
     if (isAct1) {
+      // Glowing meteor charge trails
       ctx.save();
-      ctx.globalAlpha = 0.45 + actP * 0.3;
-      const goldTrail = ctx.createLinearGradient(-sep - 220, airY - 70, -sep, airY - 70);
+      ctx.globalAlpha = 0.45 + actP * 0.35;
+      const goldTrail = ctx.createLinearGradient(-sep - 230, airY - 70, -sep, airY - 70);
       goldTrail.addColorStop(0, 'rgba(253, 224, 71, 0)');
       goldTrail.addColorStop(1, '#FDE047');
       ctx.fillStyle = goldTrail;
       ctx.beginPath();
-      ctx.moveTo(-sep, airY - 120);
-      ctx.lineTo(-sep - 220, airY - 96);
-      ctx.lineTo(-sep - 190, airY - 38);
-      ctx.lineTo(-sep, airY - 26);
+      ctx.moveTo(-sep, airY - 122);
+      ctx.lineTo(-sep - 230, airY - 94);
+      ctx.lineTo(-sep - 196, airY - 36);
+      ctx.lineTo(-sep, airY - 24);
       ctx.closePath();
       ctx.fill();
 
-      const roseTrail = ctx.createLinearGradient(sep + 220, airY - 70, sep, airY - 70);
+      const roseTrail = ctx.createLinearGradient(sep + 230, airY - 70, sep, airY - 70);
       roseTrail.addColorStop(0, 'rgba(244, 63, 94, 0)');
       roseTrail.addColorStop(1, '#F43F5E');
       ctx.fillStyle = roseTrail;
       ctx.beginPath();
-      ctx.moveTo(sep, airY - 120);
-      ctx.lineTo(sep + 220, airY - 96);
-      ctx.lineTo(sep + 190, airY - 38);
-      ctx.lineTo(sep, airY - 26);
+      ctx.moveTo(sep, airY - 122);
+      ctx.lineTo(sep + 230, airY - 94);
+      ctx.lineTo(sep + 196, airY - 36);
+      ctx.lineTo(sep, airY - 24);
       ctx.closePath();
       ctx.fill();
       ctx.restore();
+
+      // Afterimage speed silhouettes (!lowQuality)
+      if (!lowQuality) {
+        for (const ghostIdx of [2, 1]) {
+          ctx.save();
+          ctx.globalAlpha = 0.16 * (3 - ghostIdx);
+          ctx.translate(-sep - ghostIdx * 36, airY + ghostIdx * 4);
+          ctx.rotate(0.18);
+          drawFighterBody(ctx, 'bo_khang', {
+            facing: 1, action: 'skill1', specialForm: 'none', walkCycle: timeSec * 14, timeSec,
+            hitFlash: true, armor: false, reflect: false, speedBuff: true, confuse: false,
+            hypnotized: false, slow: false, squashX: 1.12, squashY: 0.92, actionProgress: 0.5, comboStep: 1,
+          });
+          ctx.restore();
+
+          ctx.save();
+          ctx.globalAlpha = 0.16 * (3 - ghostIdx);
+          ctx.translate(sep + ghostIdx * 36, airY + ghostIdx * 4);
+          ctx.rotate(-0.18);
+          drawFighterBody(ctx, 'chi_nho', {
+            facing: -1, action: 'attack', specialForm: 'flex', walkCycle: timeSec * 14, timeSec,
+            hitFlash: true, armor: false, reflect: false, speedBuff: false, confuse: false,
+            hypnotized: false, slow: false, squashX: 1.14, squashY: 0.9, actionProgress: 0.5, comboStep: 2,
+          });
+          ctx.restore();
+        }
+      }
     }
 
-    // Bố Khang (Left) launching forward with golden aura!
+    // Bố Khang (Left)
     ctx.save();
     ctx.translate(-sep, airY);
     ctx.rotate(0.18);
     drawFighterBody(ctx, 'bo_khang', {
       facing: 1,
-      action: isAct2 ? 'ult' : 'skill1',
+      action: !isAct1 ? 'ult' : 'skill1',
       specialForm: 'none',
       walkCycle: timeSec * 14,
       timeSec,
-      hitFlash: isAct2 && actP < 0.25,
+      hitFlash: !isAct1 && actP < 0.2,
       armor: false,
       reflect: false,
       speedBuff: true,
@@ -2499,17 +2549,17 @@ export function renderTitleIntroFrame(
     });
     ctx.restore();
 
-    // Chí Nho (Right) slamming forward with gleaming giant scissors!
+    // Chí Nho (Right)
     ctx.save();
     ctx.translate(sep, airY);
     ctx.rotate(-0.18);
     drawFighterBody(ctx, 'chi_nho', {
       facing: -1,
-      action: isAct2 ? 'ult' : 'attack',
+      action: !isAct1 ? 'ult' : 'attack',
       specialForm: 'flex',
       walkCycle: timeSec * 14,
       timeSec,
-      hitFlash: isAct2 && actP < 0.25,
+      hitFlash: !isAct1 && actP < 0.2,
       armor: true,
       reflect: false,
       speedBuff: false,
@@ -2523,46 +2573,54 @@ export function renderTitleIntroFrame(
     });
     ctx.restore();
 
-    // Act 2: Blinding Superpower Impact Shockwave Explosion!
-    if (isAct2) {
-      const blastR = 28 + actP * 240;
+    // Act 2: Chromatic Shockwave Explosion + Debris Shards + Impact Headline!
+    if (!isAct1) {
+      const blastR = 28 + actP * 255;
       ctx.save();
+      ctx.globalAlpha = Math.max(0, 1 - actP * 0.65);
+      // Chromatic aberration split rings (cyan + rose + pure white!)
+      ctx.strokeStyle = '#38BDF8';
+      ctx.lineWidth = Math.max(2, (1 - actP) * 14);
+      ctx.beginPath();
+      ctx.arc(-5, airY - 68, blastR * 0.88, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.strokeStyle = '#F43F5E';
+      ctx.lineWidth = Math.max(2, (1 - actP) * 14);
+      ctx.beginPath();
+      ctx.arc(5, airY - 68, blastR * 0.72, 0, Math.PI * 2);
+      ctx.stroke();
+
       ctx.strokeStyle = '#FFFFFF';
-      ctx.lineWidth = Math.max(2, (1 - actP) * 18);
-      ctx.globalAlpha = 1 - actP * 0.7;
+      ctx.lineWidth = Math.max(2, (1 - actP) * 20);
       ctx.beginPath();
       ctx.arc(0, airY - 68, blastR, 0, Math.PI * 2);
       ctx.stroke();
 
-      ctx.strokeStyle = '#F43F5E';
-      ctx.lineWidth = Math.max(2, (1 - actP) * 12);
-      ctx.beginPath();
-      ctx.arc(0, airY - 68, blastR * 0.72, 0, Math.PI * 2);
-      ctx.stroke();
-
       // Core lens star flare
-      const core = ctx.createRadialGradient(0, airY - 68, 4, 0, airY - 68, 130 * (1 - actP * 0.4));
+      const coreR = Math.max(20, 140 * (1 - actP * 0.35));
+      const core = ctx.createRadialGradient(0, airY - 68, 4, 0, airY - 68, coreR);
       core.addColorStop(0, '#FFFFFF');
       core.addColorStop(0.35, '#FDE047');
       core.addColorStop(1, 'rgba(244, 63, 94, 0)');
       ctx.fillStyle = core;
       ctx.beginPath();
-      ctx.arc(0, airY - 68, 130, 0, Math.PI * 2);
+      ctx.arc(0, airY - 68, coreR, 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
 
-      // Radial comic sparks & shattered debris bursting outward from clash point
+      // Radial shattered debris sparks
       if (!lowQuality) {
         ctx.save();
-        for (let i = 0; i < 12; i++) {
-          const ang = (i * Math.PI * 2) / 12 + (i % 2 === 0 ? 0.14 : -0.11);
-          const dist = 36 + actP * (135 + (i % 3) * 58);
+        for (let i = 0; i < 16; i++) {
+          const ang = (i * Math.PI * 2) / 16 + (i % 2 === 0 ? 0.14 : -0.11);
+          const dist = 36 + actP * (140 + (i % 3) * 62);
           const sx = Math.cos(ang) * dist;
           const sy = airY - 68 + Math.sin(ang) * dist;
           ctx.fillStyle = i % 3 === 0 ? '#FFFFFF' : i % 2 === 0 ? '#FDE047' : '#F43F5E';
           ctx.globalAlpha = Math.max(0, 1 - actP * 0.85);
           ctx.beginPath();
-          ctx.ellipse(sx, sy, 14 - actP * 8, 3.2, ang, 0, Math.PI * 2);
+          ctx.ellipse(sx, sy, Math.max(3, 15 - actP * 9), 3.4, ang, 0, Math.PI * 2);
           ctx.fill();
         }
         ctx.restore();
@@ -2570,33 +2628,103 @@ export function renderTitleIntroFrame(
 
       ctx.save();
       ctx.textAlign = 'center';
+      ctx.translate(0, -206);
+      const pop = 1 + Math.max(0, 1 - actP * 4) * 0.25;
+      ctx.scale(pop, pop);
       ctx.font = '900 italic 44px "Barlow Condensed", sans-serif';
-      ctx.lineWidth = 8;
+      ctx.lineWidth = 9;
       ctx.strokeStyle = '#071117';
-      ctx.strokeText('ĐẠI CHIẾN BÙNG NỔ!', 0, -210);
+      ctx.strokeText('ĐẠI CHIẾN BÙNG NỔ!', 0, 0);
       ctx.fillStyle = '#FDE047';
-      ctx.fillText('ĐẠI CHIẾN BÙNG NỔ!', 0, -210);
+      ctx.fillText('ĐẠI CHIẾN BÙNG NỔ!', 0, 0);
       ctx.restore();
     }
-  } else if (isAct3) {
-    // Act 3: Iconic Comedy Trailer Beat — Thụ Nginh blasting TỦM! TỦM! into Bủ Ngao Tire Face!
+  } else if (actIdx === 2) {
+    // ACT 3: Fast-Paced Pasture Chaos Montage — Đạt Mít, Lấy & James Jesp!
+    const zoom = 1.03 + actP * 0.1;
+    ctx.translate(centerX + whipX, groundY);
+    ctx.scale(baseScale * zoom, baseScale * zoom);
+
+    // Comic starburst halo behind the trio
+    ctx.save();
+    ctx.fillStyle = 'rgba(253, 224, 71, 0.24)';
+    ctx.beginPath();
+    for (let i = 0; i < 16; i++) {
+      const a = (i * Math.PI * 2) / 16 + timeSec * 1.4;
+      const r = i % 2 === 0 ? 225 : 132;
+      const px = Math.cos(a) * r;
+      const py = -96 + Math.sin(a) * r;
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+
+    // Ground ellipse
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.5)';
+    ctx.beginPath();
+    ctx.ellipse(0, 10, 230, 24, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Floating chaos trio — Đạt Mít rushes left, James Jesp blasts right, Lấy dances center!
+    const datX = -128 + Math.sin(actP * Math.PI) * 16;
+    const layY = -12 - Math.abs(Math.sin(timeSec * 8)) * 22;
+    const jamesX = 128 - Math.sin(actP * Math.PI) * 16;
+
+    const montage: { id: FighterId; x: number; y: number; rot: number; facing: 1 | -1; action: 'skill1' | 'ult' | 'victory'; scale: number }[] = [
+      { id: 'dat_mit', x: datX, y: -Math.sin(timeSec * 6) * 8, rot: 0.08, facing: 1, action: 'skill1', scale: 0.92 },
+      { id: 'james_jesp', x: jamesX, y: -Math.cos(timeSec * 6) * 8, rot: -0.08, facing: -1, action: 'skill1', scale: 0.92 },
+      { id: 'lay', x: 0, y: layY, rot: Math.sin(timeSec * 7) * 0.07, facing: 1, action: 'ult', scale: 1.02 },
+    ];
+    for (const m of montage) {
+      ctx.save();
+      ctx.fillStyle = 'rgba(0,0,0,0.34)';
+      ctx.beginPath();
+      ctx.ellipse(m.x, 4, 30 * m.scale, 7 * m.scale, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.translate(m.x, m.y);
+      ctx.rotate(m.rot);
+      ctx.scale(m.scale, m.scale);
+      drawFighterBody(ctx, m.id, {
+        facing: m.facing, action: m.action, specialForm: 'none', walkCycle: timeSec * 10, timeSec,
+        hitFlash: false, armor: false, reflect: m.id === 'lay', speedBuff: m.id === 'dat_mit',
+        confuse: false, hypnotized: false, slow: false, squashX: 1.05, squashY: 0.96, actionProgress: 0.45,
+      });
+      ctx.restore();
+    }
+
+    // Comic speech punch callout
+    ctx.save();
+    ctx.textAlign = 'center';
+    ctx.translate(0, -196);
+    ctx.rotate(-0.04);
+    ctx.font = '900 italic 40px "Barlow Condensed", sans-serif';
+    ctx.lineWidth = 8;
+    ctx.strokeStyle = '#071117';
+    ctx.strokeText('MÔ TÊ? QUẨY LÊN!', 0, 0);
+    ctx.fillStyle = '#38BDF8';
+    ctx.fillText('MÔ TÊ? QUẨY LÊN!', 0, 0);
+    ctx.restore();
+  } else if (actIdx === 3) {
+    // ACT 4: Iconic Comedy Trailer Drop — Thụ Nginh blasting TỦM! TỦM! into Bủ Ngao Tire Face!
     const breathZoom = 1.06 + Math.sin(timeSec * 1.4) * 0.04;
-    ctx.translate(centerX, groundY);
+    ctx.translate(centerX + whipX, groundY);
     ctx.scale(baseScale * breathZoom, baseScale * breathZoom);
 
     const spotGrad = ctx.createRadialGradient(0, -110, 20, 0, -110, 260);
-    spotGrad.addColorStop(0, 'rgba(190, 242, 100, 0.28)');
+    spotGrad.addColorStop(0, 'rgba(190, 242, 100, 0.34)');
     spotGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
     ctx.fillStyle = spotGrad;
     ctx.beginPath();
     ctx.arc(0, -110, 260, 0, Math.PI * 2);
     ctx.fill();
 
-    ctx.fillStyle = 'rgba(15, 23, 42, 0.65)';
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.68)';
     ctx.beginPath();
     ctx.ellipse(0, 12, 245, 28, 0, 0, Math.PI * 2);
     ctx.fill();
-    ctx.strokeStyle = 'rgba(132, 204, 22, 0.55)';
+    ctx.strokeStyle = 'rgba(132, 204, 22, 0.65)';
     ctx.lineWidth = 4;
     ctx.stroke();
 
@@ -2604,26 +2732,26 @@ export function renderTitleIntroFrame(
     const isPuff = cycle < 0.28 || (cycle > 0.42 && cycle < 0.68);
     const puffPower = isPuff ? Math.sin(((cycle < 0.28 ? cycle : cycle - 0.42) / 0.28) * Math.PI) : 0;
 
+    // Vibrating toxic stink wave rings radiating from the tire impact!
+    if (!lowQuality && puffPower > 0.15) {
+      ctx.save();
+      ctx.strokeStyle = '#BEF264';
+      ctx.lineWidth = 3;
+      ctx.globalAlpha = puffPower * 0.55;
+      ctx.beginPath();
+      ctx.arc(112, -62, 72 + puffPower * 36, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+
     const thuX = -105 - puffPower * 10;
     ctx.save();
     ctx.translate(thuX, 0);
     ctx.rotate(isPuff ? 0.18 : 0.08);
     drawFighterBody(ctx, 'thu_nginh', {
-      facing: -1,
-      action: 'idle',
-      specialForm: 'none',
-      walkCycle: 0,
-      timeSec,
-      hitFlash: false,
-      armor: false,
-      reflect: false,
-      speedBuff: false,
-      confuse: false,
-      hypnotized: false,
-      slow: false,
-      squashX: 1 + puffPower * 0.2,
-      squashY: 1 - puffPower * 0.14,
-      actionProgress: 0,
+      facing: -1, action: 'idle', specialForm: 'none', walkCycle: 0, timeSec, hitFlash: false,
+      armor: false, reflect: false, speedBuff: false, confuse: false, hypnotized: false, slow: false,
+      squashX: 1 + puffPower * 0.2, squashY: 1 - puffPower * 0.14, actionProgress: 0,
     });
     ctx.restore();
 
@@ -2695,8 +2823,8 @@ export function renderTitleIntroFrame(
 
     ctx.save();
     ctx.textAlign = 'center';
-    ctx.translate(0, -140 - puffPower * 18);
-    ctx.scale(1 + puffPower * 0.32, 1 + puffPower * 0.32);
+    ctx.translate(0, -146 - puffPower * 16);
+    ctx.scale(1 + puffPower * 0.3, 1 + puffPower * 0.3);
     ctx.font = '900 italic 40px "Barlow Condensed", sans-serif';
     ctx.lineWidth = 8;
     ctx.strokeStyle = '#090D16';
@@ -2706,49 +2834,83 @@ export function renderTitleIntroFrame(
     ctx.fillText(word, 0, 0);
     ctx.restore();
   } else {
-    // Act 4: Avengers-Style Hero Rooftop Squad Lineup!
-    const actP = (trailerT - 5.1) / 1.7;
-    ctx.translate(centerX, groundY);
-    ctx.scale(baseScale * (1.02 + actP * 0.08), baseScale * (1.02 + actP * 0.08));
+    // ACT 5: Avengers-Style 2-Row V-Formation Hero Poster Finale!
+    ctx.translate(centerX + whipX, groundY);
+    ctx.scale(baseScale * (1.0 + actP * 0.09), baseScale * (1.0 + actP * 0.09));
 
-    // Dramatic glowing golden-cyan horizon flare behind the squad!
-    const flare = ctx.createRadialGradient(0, -90, 20, 0, -90, 340);
-    flare.addColorStop(0, 'rgba(253, 224, 71, 0.42)');
-    flare.addColorStop(0.45, 'rgba(56, 189, 248, 0.18)');
+    // Dramatic rotating golden sun rays behind the squad
+    if (!lowQuality) {
+      ctx.save();
+      ctx.globalAlpha = 0.11;
+      ctx.fillStyle = '#FDE047';
+      for (let i = 0; i < 10; i++) {
+        const a = (i * Math.PI * 2) / 10 + timeSec * 0.22;
+        ctx.beginPath();
+        ctx.moveTo(0, -96);
+        ctx.lineTo(Math.cos(a - 0.09) * 380, -96 + Math.sin(a - 0.09) * 380);
+        ctx.lineTo(Math.cos(a + 0.09) * 380, -96 + Math.sin(a + 0.09) * 380);
+        ctx.closePath();
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    // Golden-cyan horizon flare + anamorphic lens streak + hexagonal bokeh dots!
+    const flare = ctx.createRadialGradient(0, -92, 18, 0, -92, 340);
+    flare.addColorStop(0, 'rgba(253, 224, 71, 0.48)');
+    flare.addColorStop(0.45, 'rgba(56, 189, 248, 0.22)');
     flare.addColorStop(1, 'rgba(0, 0, 0, 0)');
     ctx.fillStyle = flare;
     ctx.beginPath();
-    ctx.arc(0, -90, 340, 0, Math.PI * 2);
+    ctx.arc(0, -92, 340, 0, Math.PI * 2);
     ctx.fill();
 
-    // Horizontal anamorphic Hollywood lens flare streak!
-    ctx.fillStyle = 'rgba(254, 240, 138, 0.36)';
-    ctx.fillRect(-380, -110, 760, 6);
-    ctx.fillStyle = 'rgba(56, 189, 248, 0.32)';
-    ctx.fillRect(-260, -108, 520, 2);
+    ctx.fillStyle = 'rgba(254, 240, 138, 0.42)';
+    ctx.fillRect(-380, -112, 760, 6);
+    ctx.fillStyle = 'rgba(56, 189, 248, 0.36)';
+    ctx.fillRect(-260, -110, 520, 2);
 
-    // Reflective rooftop deck + contact shadow base for Avengers-style squad poster!
-    ctx.fillStyle = 'rgba(6, 12, 22, 0.72)';
+    if (!lowQuality) {
+      ctx.save();
+      ctx.fillStyle = 'rgba(253, 224, 71, 0.22)';
+      for (const [bx, by, br] of [[-210, -148, 12], [-140, -124, 7], [155, -88, 10], [225, -62, 15]]) {
+        ctx.beginPath();
+        ctx.arc(bx + Math.sin(timeSec + bx) * 6, by, br, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    // Reflective rooftop deck base
+    ctx.fillStyle = 'rgba(6, 12, 22, 0.78)';
     ctx.beginPath();
-    ctx.ellipse(0, 10, 255, 28, 0, 0, Math.PI * 2);
+    ctx.ellipse(0, 12, 248, 28, 0, 0, Math.PI * 2);
     ctx.fill();
-    ctx.strokeStyle = 'rgba(253, 224, 71, 0.45)';
-    ctx.lineWidth = 2.5;
+    ctx.strokeStyle = 'rgba(253, 224, 71, 0.55)';
+    ctx.lineWidth = 2.8;
     ctx.stroke();
 
-    const squad: { id: FighterId; x: number; scale: number; facing: 1 | -1 }[] = [
-      { id: 'than_lan', x: -165, scale: 0.9, facing: 1 },
-      { id: 'o_chan', x: 165, scale: 0.9, facing: -1 },
-      { id: 'james_jesp', x: -75, scale: 1.0, facing: 1 },
-      { id: 'chanh_tho', x: 75, scale: 1.0, facing: -1 },
+    // Clean 6-hero V-formation (back row elevated behind front row; zero overlap even on 390px phones!)
+    const squad: { id: FighterId; x: number; y: number; scale: number; facing: 1 | -1 }[] = [
+      { id: 'than_lan', x: -138, y: -32, scale: 0.76, facing: 1 },
+      { id: 'o_chan', x: 138, y: -32, scale: 0.76, facing: -1 },
+      { id: 'dat_mit', x: 0, y: -42, scale: 0.8, facing: 1 },
+      { id: 'bo_khang', x: -102, y: 0, scale: 0.9, facing: 1 },
+      { id: 'chanh_tho', x: 102, y: 0, scale: 0.9, facing: -1 },
+      { id: 'chi_nho', x: 0, y: 4, scale: 0.96, facing: 1 },
     ];
     for (const member of squad) {
+      // Staggered spring-in entrance slide for each hero at the start of Act 5!
+      const delay = member.y < 0 ? 0.08 : 0;
+      const enterP = Math.max(0, Math.min(1, (actP - delay) / 0.28));
+      const slideY = (1 - Math.pow(enterP, 0.45)) * 28;
       ctx.save();
-      ctx.fillStyle = 'rgba(0, 0, 0, 0.42)';
+      ctx.globalAlpha = Math.max(0.15, enterP);
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.44)';
       ctx.beginPath();
-      ctx.ellipse(member.x, 4, 34 * member.scale, 8 * member.scale, 0, 0, Math.PI * 2);
+      ctx.ellipse(member.x, member.y + 4, 32 * member.scale, 7.5 * member.scale, 0, 0, Math.PI * 2);
       ctx.fill();
-      ctx.translate(member.x, -Math.sin(timeSec * 3 + member.x) * 4);
+      ctx.translate(member.x, member.y + slideY - Math.sin(timeSec * 3 + member.x) * 3.5);
       ctx.scale(member.scale, member.scale);
       drawFighterBody(ctx, member.id, {
         facing: member.facing,
@@ -2757,7 +2919,7 @@ export function renderTitleIntroFrame(
         walkCycle: 0,
         timeSec,
         hitFlash: false,
-        armor: false,
+        armor: member.id === 'chi_nho',
         reflect: false,
         speedBuff: member.id === 'chanh_tho',
         confuse: false,
@@ -2772,20 +2934,39 @@ export function renderTitleIntroFrame(
   }
   ctx.restore();
 
-  // Trailer white cut-flash transition between scenes
+  // Subtle dark radial cinema vignette pulls focus straight into the trailer action
+  if (!lowQuality && !isPortrait) {
+    const vig = ctx.createRadialGradient(centerX, height * 0.5, Math.min(width, height) * 0.28, centerX, height * 0.5, Math.max(width, height) * 0.78);
+    vig.addColorStop(0, 'rgba(0, 0, 0, 0)');
+    vig.addColorStop(1, 'rgba(2, 6, 14, 0.48)');
+    ctx.fillStyle = vig;
+    ctx.fillRect(0, 0, width, height);
+  }
+
+  // Trailer white cut-flash transition between acts
   if (cutFlash > 0) {
     ctx.fillStyle = `rgba(255, 255, 255, ${cutFlash})`;
     ctx.fillRect(0, 0, width, height);
   }
 
-  // Sleek cinema widescreen letterbox bars framing the trailer like a blockbuster!
+  // Sleek cinema widescreen letterbox bars + gold hairline + minimal 5-dot trailer progress reel
   const barH = isPortrait ? 20 : Math.round(Math.min(38, height * 0.062));
-  ctx.fillStyle = 'rgba(4, 8, 15, 0.92)';
+  ctx.fillStyle = 'rgba(4, 8, 15, 0.94)';
   ctx.fillRect(0, 0, width, barH);
   ctx.fillRect(0, height - barH, width, barH);
-  ctx.fillStyle = 'rgba(253, 224, 71, 0.22)';
+  ctx.fillStyle = 'rgba(253, 224, 71, 0.28)';
   ctx.fillRect(0, barH - 1, width, 1);
   ctx.fillRect(0, height - barH, width, 1);
+
+  // Subtle bottom trailer act indicator dots tucked cleanly inside the letterbox bar
+  const dotY = height - barH * 0.5;
+  for (let i = 0; i < 5; i++) {
+    const dx = width * 0.5 + (i - 2) * 14;
+    ctx.fillStyle = i === actIdx ? '#FDE047' : 'rgba(255, 255, 255, 0.28)';
+    ctx.beginPath();
+    ctx.arc(dx, dotY, i === actIdx ? 3.2 : 2.1, 0, Math.PI * 2);
+    ctx.fill();
+  }
 }
 
 const ENTRANCE_LINES: Record<FighterId, string> = {

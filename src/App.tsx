@@ -557,7 +557,7 @@ export default function App() {
               const moveDir = (effInput.right ? 1 : 0) - (effInput.left ? 1 : 0);
               if (moveDir !== 0 && !(me.hypnotizeTimer && me.hypnotizeTimer > 0)) {
                 const speedMult = (me.speedBuffTimer > 0 ? 1.42 : 1) * (me.slowTimer > 0 ? 0.58 : 1);
-                me.x = Math.max(80, Math.min(1200, me.x + moveDir * spec.moveSpeed * speedMult * dt));
+                me.x = Math.max(80, Math.min(1620, me.x + moveDir * spec.moveSpeed * speedMult * dt));
                 me.walkCycle += Math.abs(spec.moveSpeed * dt) * 0.065;
                 if (me.grounded) me.action = 'walk';
               }

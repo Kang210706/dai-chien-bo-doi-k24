@@ -11,9 +11,9 @@ import type {
   ProjectileState,
 } from './types.ts';
 
-export const ARENA_WIDTH = 1280;
+export const ARENA_WIDTH = 1700;
 export const ARENA_LEFT = 80;
-export const ARENA_RIGHT = 1200;
+export const ARENA_RIGHT = 1620;
 export const GROUND_Y = 560;
 export const GRAVITY = 1880;
 export const ROUND_DURATION = 99;
@@ -27,14 +27,14 @@ export interface ArenaPlatform {
 }
 
 export const ARENA_PLATFORMS: ArenaPlatform[] = [
-  { x: 185, y: 425, w: 230 },
-  { x: 865, y: 425, w: 230 },
-  { x: 515, y: 318, w: 250 },
+  { x: 250, y: 425, w: 260 },
+  { x: 1190, y: 425, w: 260 },
+  { x: 720, y: 318, w: 260 },
 ];
 
 export const BOUNCE_PADS = [
-  { x: 122, y: GROUND_Y, radius: 34 },
-  { x: 1158, y: GROUND_Y, radius: 34 },
+  { x: 130, y: GROUND_Y, radius: 36 },
+  { x: 1570, y: GROUND_Y, radius: 36 },
 ];
 
 export function emptyInput(): InputState {
@@ -77,8 +77,8 @@ function createFighterState(slot: number, fighterId: FighterId, hpMultiplier = 1
   const team = teamOf(slot);
   const spawnX =
     teamSize === 2
-      ? slot === 0 ? 250 : slot === 2 ? 430 : slot === 1 ? 850 : 1030
-      : slot === 0 ? 340 : 940;
+      ? slot === 0 ? 440 : slot === 2 ? 620 : slot === 1 ? 1080 : 1260
+      : slot === 0 ? 580 : 1120;
   return {
     slot,
     team,
@@ -220,20 +220,27 @@ function addCallout(
   y: number,
   text: string,
   color: string,
-  ttl = 1.15,
+  ttl = 0.85,
   scale = 1
 ): void {
-  if (state.callouts.length >= 5) {
+  // Keep screen ultra-clean: max 3 short floating pills, always high above heads & staggered!
+  if (state.callouts.length >= 3) {
     state.callouts.shift();
+  }
+  let targetY = Math.min(y - 36, GROUND_Y - 195);
+  for (const existing of state.callouts) {
+    if (Math.abs(existing.x - x) < 150 && Math.abs(existing.y - targetY) < 34) {
+      targetY = existing.y - 36;
+    }
   }
   const c: ComicCallout = {
     id: state.nextEntityId++,
     x,
-    y,
+    y: targetY,
     text,
     color,
-    ttl,
-    maxTtl: ttl,
+    ttl: Math.min(ttl, 0.95),
+    maxTtl: Math.min(ttl, 0.95),
     scale,
   };
   state.callouts.push(c);

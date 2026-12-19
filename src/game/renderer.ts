@@ -215,8 +215,9 @@ function drawArenaFloor(ctx: CanvasRenderingContext2D, timeSec: number): void {
   // Animated cheering crowd silhouettes along the arena fence!
   ctx.save();
   ctx.fillStyle = '#090D16';
-  for (let i = 0; i < 24; i++) {
-    const cx = 65 + i * 50;
+  // Crowd spans full wider arena!
+  for (let i = 0; i < 34; i++) {
+    const cx = 65 + i * 48;
     const hop = Math.abs(Math.sin(timeSec * (4.5 + (i % 3)) + i)) * 9;
     // Crowd head + shoulders
     ctx.beginPath();
@@ -1781,27 +1782,21 @@ function drawProjectile(ctx: CanvasRenderingContext2D, p: ProjectileState, timeS
       break;
     }
   }
-  // Subtle owner/team identification halo & tag on every projectile so combat is NEVER confusing!
+  // Clean crisp owner dot + tiny badge above projectile (NO messy dashed ring hiding the art!)
   const pTeam = p.ownerTeam ?? (p.ownerSlot % 2 === 0 ? 0 : 1);
   const teamColor = pTeam === 0 ? '#38BDF8' : '#FB7185';
   ctx.save();
-  ctx.strokeStyle = teamColor;
-  ctx.lineWidth = 2.5;
-  ctx.globalAlpha = 0.72;
-  ctx.setLineDash([6, 4]);
-  ctx.beginPath();
-  ctx.arc(0, 0, Math.min(54, Math.max(22, p.radius * 0.92)), 0, Math.PI * 2);
-  ctx.stroke();
-  ctx.setLineDash([]);
-  ctx.globalAlpha = 0.95;
   ctx.fillStyle = teamColor;
-  drawRoundedRect(ctx, -14, -p.radius - 22, 28, 15, 5);
+  drawRoundedRect(ctx, -13, -p.radius - 20, 26, 14, 5);
   ctx.fill();
+  ctx.strokeStyle = '#071117';
+  ctx.lineWidth = 1.8;
+  ctx.stroke();
   ctx.fillStyle = '#071117';
-  ctx.font = '900 10px "JetBrains Mono", monospace';
+  ctx.font = '900 9.5px "JetBrains Mono", monospace';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(`P${p.ownerSlot + 1}`, 0, -p.radius - 14.5);
+  ctx.fillText(`P${p.ownerSlot + 1}`, 0, -p.radius - 13);
   ctx.restore();
 
   ctx.restore();
@@ -1826,23 +1821,23 @@ export function renderMatchFrame(
   const midX = (minX + maxX) * 0.5;
   const separation = maxX - minX;
 
-  // Dynamic fighting camera zoom & framing (handles portrait AND rotated landscape phones cleanly)
+  // Dynamic fighting camera zoom & framing (BIG crisp fighters on rotated phones & wide 1700px arena!)
   const isPortrait = width < height;
   const isShortLandscape = !isPortrait && height < 540;
-  const baseScale = Math.min(width / ARENA_WIDTH, height / 720);
-  const dynamicZoom = Math.max(0.95, Math.min(1.18, 1.2 - separation / 2700));
+  const baseScale = Math.min(width / 1180, height / 640);
+  const dynamicZoom = Math.max(0.82, Math.min(1.18, 1.24 - separation / 2200));
   const worldScale = isPortrait
-    ? Math.max(width / Math.max(660, separation + 260), 0.42)
+    ? Math.max(width / Math.max(660, separation + 260), 0.44)
     : isShortLandscape
-      ? Math.max(baseScale * 1.12, height / 640)
-      : Math.max(baseScale * dynamicZoom, height / 760);
+      ? Math.max(Math.min(1.12, width / Math.max(820, separation + 360)), height / 490)
+      : Math.max(baseScale * dynamicZoom, height / 720);
 
-  const shakeMag = state.shakeTrauma * state.shakeTrauma * 16;
+  const shakeMag = state.shakeTrauma * state.shakeTrauma * 14;
   const shakeX = Math.sin(timeSec * 68) * shakeMag;
-  const shakeY = Math.cos(timeSec * 57) * shakeMag * 0.75;
+  const shakeY = Math.cos(timeSec * 57) * shakeMag * 0.7;
 
   const camWorldX =
-    Math.max(ARENA_WIDTH * 0.36, Math.min(ARENA_WIDTH * 0.64, midX)) +
+    Math.max(ARENA_WIDTH * 0.28, Math.min(ARENA_WIDTH * 0.72, midX)) +
     (renderOpts?.cameraBiasX ?? 0);
   const camOffsetX = camWorldX - ARENA_WIDTH * 0.5;
 
@@ -1858,7 +1853,7 @@ export function renderMatchFrame(
 
   ctx.save();
   const screenCenterX = width * 0.5 + shakeX;
-  const screenGroundY = height * (isPortrait ? 0.72 : isShortLandscape ? 0.79 : 0.84) + shakeY;
+  const screenGroundY = height * (isPortrait ? 0.72 : isShortLandscape ? 0.85 : 0.84) + shakeY;
   ctx.translate(screenCenterX - camWorldX * worldScale, screenGroundY - GROUND_Y * worldScale);
   ctx.scale(worldScale, worldScale);
 
@@ -1973,18 +1968,18 @@ export function renderMatchFrame(
       ctx.globalAlpha = alpha;
       ctx.translate(c.x, c.y);
       ctx.scale(Math.min(1.15, c.scale), Math.min(1.15, c.scale));
-      ctx.font = '800 20px "Barlow Condensed", sans-serif';
+      ctx.font = '800 17px "Barlow Condensed", sans-serif';
       const tw = ctx.measureText(c.text).width;
-      ctx.fillStyle = 'rgba(7, 17, 23, 0.78)';
-      drawRoundedRect(ctx, -tw / 2 - 10, -16, tw + 20, 26, 8);
+      ctx.fillStyle = 'rgba(7, 17, 23, 0.74)';
+      drawRoundedRect(ctx, -tw / 2 - 8, -13, tw + 16, 22, 7);
       ctx.fill();
       ctx.strokeStyle = c.color;
-      ctx.lineWidth = 2;
+      ctx.lineWidth = 1.8;
       ctx.stroke();
       ctx.fillStyle = c.color;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(c.text, 0, -2.5);
+      ctx.fillText(c.text, 0, -2);
       ctx.restore();
     }
   }

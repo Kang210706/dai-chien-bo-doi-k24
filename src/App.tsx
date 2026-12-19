@@ -199,15 +199,21 @@ export default function App() {
       const [p1Name, p2Name] = getPlayerLabels();
       const winSlot = state.winnerSlot ?? (state.wins[0] >= state.wins[1] ? 0 : 1);
       const winnerLabel = winSlot === 0 ? p1Name : p2Name;
+      const winFighterName = getFighterSpec(
+        (state.fighters[winSlot] ?? state.fighters[0]).fighterId
+      ).name;
 
-      let headline = `${winnerLabel} Chiến Thắng!`;
+      let headline = `Bố ${winFighterName} vĩ đại`;
       let sub = 'Bá chủ Đại chiến bố đời K24!';
       if (modeRef.current === 'online' && onlineSlotRef.current !== null) {
-        const iWon = winSlot === onlineSlotRef.current;
-        headline = iWon ? 'Bạn Đã Chiến Thắng!' : 'Bạn Đã Thất Bại!';
+        const myTeam = onlineSlotRef.current % 2;
+        const winTeam = winSlot % 2;
+        const iWon = winTeam === myTeam;
+        headline = iWon ? `Bố ${winFighterName} vĩ đại` : 'Gà vậy ba';
         sub = `${winnerLabel} giành chiến thắng chung cuộc ${state.wins[0]} - ${state.wins[1]}.`;
-      } else if (modeRef.current === 'ai') {
-        headline = winSlot === 0 ? 'Bạn Đã Chiến Thắng!' : 'Máy Đã Chiến Thắng!';
+      } else if (modeRef.current === 'ai' || modeRef.current === '2v2') {
+        const winTeam = winSlot % 2;
+        headline = winTeam === 0 ? `Bố ${winFighterName} vĩ đại` : 'Gà vậy ba';
         sub = `${winnerLabel} thống trị Đại chiến bố đời K24.`;
       }
 

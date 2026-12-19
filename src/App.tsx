@@ -471,11 +471,40 @@ export default function App() {
     window.addEventListener('blur', clearInputs);
     document.addEventListener('visibilitychange', clearInputs);
 
+    // Block iOS Safari pinch-zoom, multi-touch zoom & rapid double-tap zoom globally
+    let lastTouchEnd = 0;
+    const onGesture = (e: Event) => e.preventDefault();
+    const onTouchStart = (e: TouchEvent) => {
+      if (e.touches.length > 1) {
+        e.preventDefault();
+      }
+    };
+    const onTouchEnd = (e: TouchEvent) => {
+      const target = e.target;
+      if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) return;
+      const now = Date.now();
+      if (now - lastTouchEnd < 320) {
+        e.preventDefault();
+      }
+      lastTouchEnd = now;
+    };
+
+    document.addEventListener('gesturestart', onGesture, { passive: false });
+    document.addEventListener('gesturechange', onGesture, { passive: false });
+    document.addEventListener('gestureend', onGesture, { passive: false });
+    document.addEventListener('touchstart', onTouchStart, { passive: false });
+    document.addEventListener('touchend', onTouchEnd, { passive: false });
+
     return () => {
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('blur', clearInputs);
       document.removeEventListener('visibilitychange', clearInputs);
+      document.removeEventListener('gesturestart', onGesture);
+      document.removeEventListener('gesturechange', onGesture);
+      document.removeEventListener('gestureend', onGesture);
+      document.removeEventListener('touchstart', onTouchStart);
+      document.removeEventListener('touchend', onTouchEnd);
     };
   }, [flushOnlineInputNow]);
 

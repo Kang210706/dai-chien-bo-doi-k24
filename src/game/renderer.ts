@@ -229,6 +229,14 @@ function drawArenaFloor(ctx: CanvasRenderingContext2D, timeSec: number): void {
   }
   ctx.restore();
 
+  // Soft bright atmospheric horizon glow behind fighters for instant figure-ground clarity!
+  const fightGlow = ctx.createLinearGradient(0, GROUND_Y - 210, 0, GROUND_Y + 6);
+  fightGlow.addColorStop(0, 'rgba(255, 247, 237, 0)');
+  fightGlow.addColorStop(0.65, 'rgba(255, 237, 213, 0.22)');
+  fightGlow.addColorStop(1, 'rgba(253, 224, 71, 0.30)');
+  ctx.fillStyle = fightGlow;
+  ctx.fillRect(-160, GROUND_Y - 210, ARENA_WIDTH + 320, 216);
+
   // Vibrant comic arena concrete floor with bold hazard stripes
   const floorGrad = ctx.createLinearGradient(0, GROUND_Y - 8, 0, GROUND_Y + 220);
   floorGrad.addColorStop(0, '#334155');

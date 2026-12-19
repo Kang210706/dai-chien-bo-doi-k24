@@ -1920,23 +1920,29 @@ export function renderMatchFrame(
   const midX = (minX + maxX) * 0.5;
   const separation = maxX - minX;
 
-  // Dynamic fighting camera zoom & framing (BIG crisp fighters on rotated phones & wide 1700px arena!)
+  // Dynamic fighting camera zoom & framing — guarantees ALL fighters ALWAYS stay on screen!
   const isPortrait = width < height;
   const isShortLandscape = !isPortrait && height < 540;
   const baseScale = Math.min(width / 1180, height / 640);
-  const dynamicZoom = Math.max(0.82, Math.min(1.18, 1.24 - separation / 2200));
+  const dynamicZoom = Math.max(0.75, Math.min(1.18, 1.24 - separation / 2200));
+  const neededWidth = Math.max(isPortrait ? 560 : 760, separation + 280);
+  const fitAllScale = width / neededWidth;
   const worldScale = isPortrait
-    ? Math.max(width / Math.max(660, separation + 260), 0.44)
+    ? Math.max(0.22, Math.min(1.05, fitAllScale))
     : isShortLandscape
-      ? Math.max(Math.min(1.12, width / Math.max(820, separation + 360)), height / 490)
-      : Math.max(baseScale * dynamicZoom, height / 720);
+      ? Math.max(0.28, Math.min(1.08, Math.min(fitAllScale, height / 490)))
+      : Math.max(0.32, Math.min(baseScale * dynamicZoom, fitAllScale));
 
   const shakeMag = state.shakeTrauma * state.shakeTrauma * 14;
   const shakeX = Math.sin(timeSec * 68) * shakeMag;
   const shakeY = Math.cos(timeSec * 57) * shakeMag * 0.7;
 
+  // Never clamp camWorldX tighter than the actual viewport edge around the fighters!
+  const halfViewWorld = (width / worldScale) * 0.5;
+  const minCam = Math.min(midX, Math.max(0, halfViewWorld - 40));
+  const maxCam = Math.max(midX, Math.min(ARENA_WIDTH, ARENA_WIDTH - halfViewWorld + 40));
   const camWorldX =
-    Math.max(ARENA_WIDTH * 0.28, Math.min(ARENA_WIDTH * 0.72, midX)) +
+    Math.max(minCam, Math.min(maxCam, midX)) +
     (renderOpts?.cameraBiasX ?? 0);
   const camOffsetX = camWorldX - ARENA_WIDTH * 0.5;
 

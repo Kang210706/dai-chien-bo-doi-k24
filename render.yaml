@@ -2,6 +2,7 @@ services:
   - type: web
     name: dai-chien-bo-doi-k24
     runtime: node
+    region: singapore
     plan: free
     buildCommand: npm install && npm run build
     startCommand: npx tsx server.ts

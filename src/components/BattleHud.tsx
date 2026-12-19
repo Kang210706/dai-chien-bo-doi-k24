@@ -122,12 +122,13 @@ export function BattleHud({
   };
 
   return (
-    <div className="fixed inset-0 z-10 pointer-events-none flex flex-col justify-between px-2.5 sm:px-4 pt-[max(0.5rem,env(safe-area-inset-top))] pb-[max(0.5rem,env(safe-area-inset-bottom))] mobile-landscape-top">
-      {/* Top Fighting Arcade Bar */}
+    <div className="fixed inset-0 z-10 pointer-events-none">
+      {/* Top Fighting Arcade Bar (fixed, never pushes bottom buttons!) */}
+      <div className="fixed top-0 inset-x-0 z-20 px-2.5 sm:px-4 pt-[max(0.5rem,env(safe-area-inset-top))] mobile-landscape-top">
       <div className="w-full max-w-6xl mx-auto">
         <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-start gap-1.5 sm:gap-4">
           {/* Player 1 Vitality + Nộ */}
-          <div className="flex flex-col gap-1 min-w-0">
+          <div className="relative flex flex-col gap-1 min-w-0">
             <div className="flex items-baseline justify-between gap-1 min-w-0">
               <div className="flex items-center gap-1.5 min-w-0">
                 <span className="font-display text-base sm:text-2xl font-extrabold uppercase tracking-wide text-white hud-stroke-sm truncate">
@@ -181,7 +182,7 @@ export function BattleHud({
             </div>
 
             {hud.p1Combo >= 2 && (
-              <div className="font-display text-lg sm:text-2xl font-extrabold italic text-amber-300 hud-stroke-sm">
+              <div className="absolute top-full left-0 mt-0.5 font-display text-lg sm:text-2xl font-extrabold italic text-amber-300 hud-stroke-sm whitespace-nowrap pointer-events-none">
                 {hud.p1Combo} HIT COMBO!
               </div>
             )}
@@ -221,7 +222,7 @@ export function BattleHud({
           </div>
 
           {/* Player 2 Vitality + Nộ (Mirrored) */}
-          <div className="flex flex-col gap-1 min-w-0">
+          <div className="relative flex flex-col gap-1 min-w-0">
             <div className="flex items-baseline justify-between gap-1 min-w-0">
               <span className="font-mono-tabular text-[11px] sm:text-sm font-bold text-white hud-stroke-sm shrink-0">
                 {Math.round(hud.p2Hp)}/{hud.p2MaxHp}
@@ -273,7 +274,7 @@ export function BattleHud({
             </div>
 
             {hud.p2Combo >= 2 && (
-              <div className="font-display text-lg sm:text-2xl font-extrabold italic text-amber-300 hud-stroke-sm text-right">
+              <div className="absolute top-full right-0 mt-0.5 font-display text-lg sm:text-2xl font-extrabold italic text-amber-300 hud-stroke-sm whitespace-nowrap text-right pointer-events-none">
                 {hud.p2Combo} HIT COMBO!
               </div>
             )}
@@ -346,9 +347,10 @@ export function BattleHud({
           )}
         </div>
       </div>
+      </div>
 
-      {/* Center Countdown / Ultimate Flash Banner */}
-      <div className="my-auto flex flex-col items-center justify-center pointer-events-none">
+      {/* Center Countdown / Ultimate Flash Banner (fixed overlay — NEVER shifts buttons!) */}
+      <div className="fixed inset-0 z-10 flex flex-col items-center justify-center pointer-events-none">
         {hud.phase === 'countdown' && (
           <div className="text-center">
             <div className="font-display text-2xl sm:text-3xl font-extrabold uppercase tracking-widest text-[#67C7C0] hud-stroke">
@@ -369,7 +371,8 @@ export function BattleHud({
         )}
       </div>
 
-      {/* Bottom Area: Sleek High-Contrast Pro Mobile Controls */}
+      {/* Bottom Area: Fixed rock-solid to bottom edge so NOTHING can ever push buttons! */}
+      <div className="fixed bottom-0 inset-x-0 z-20 px-2.5 sm:px-4 pb-[max(0.5rem,env(safe-area-inset-bottom))] mobile-landscape-pad pointer-events-none">
       {showTouchControls ? (
         <div
           style={{ touchAction: 'none' }}
@@ -541,6 +544,7 @@ export function BattleHud({
           </div>
         </div>
       )}
+      </div>
     </div>
   );
 }

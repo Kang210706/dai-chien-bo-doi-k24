@@ -234,7 +234,8 @@ function drawStageBackdrop(
   timeSec: number,
   ultFlashTimer: number,
   ultFlashColor: string,
-  stageTheme: StageTheme = 'sunset'
+  stageTheme: StageTheme = 'sunset',
+  lowQuality = false
 ): void {
   const cached = ensureCachedBackdrop(viewW, viewH, stageTheme);
   if (cached) {
@@ -245,10 +246,29 @@ function drawStageBackdrop(
     ctx.fillRect(0, 0, viewW, viewH);
   }
 
-  // Drifting stylized puffy clouds + twinkling sky sparkles
+  // Atmospheric volumetric beams on high-quality devices (skipped on weak phones for locked 60fps!)
+  if (!lowQuality) {
+    ctx.save();
+    ctx.globalAlpha = 0.08;
+    ctx.fillStyle = stageTheme === 'neon' ? '#22D3EE' : '#FEF08A';
+    for (let i = 0; i < 3; i++) {
+      const bx = viewW * (0.2 + i * 0.3) + Math.sin(timeSec * 0.5 + i * 2) * 45;
+      ctx.beginPath();
+      ctx.moveTo(bx - 40, 0);
+      ctx.lineTo(bx + 40, 0);
+      ctx.lineTo(bx + 170, viewH * 0.85);
+      ctx.lineTo(bx - 130, viewH * 0.85);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  // Drifting stylized puffy clouds (fewer on lowQuality)
   ctx.save();
-  ctx.fillStyle = 'rgba(255, 237, 213, 0.28)';
-  for (let i = 0; i < 4; i++) {
+  ctx.fillStyle = 'rgba(255, 237, 213, 0.26)';
+  const cloudCount = lowQuality ? 2 : 4;
+  for (let i = 0; i < cloudCount; i++) {
     const cx = ((i * 390 + timeSec * (14 + i * 3)) % (viewW + 260)) - 130;
     const cy = viewH * (0.14 + (i % 2) * 0.08);
     ctx.beginPath();
@@ -2024,7 +2044,13 @@ export function renderMatchFrame(
   state: MatchState,
   particles: ParticlePool,
   timeSec: number,
-  renderOpts?: { hideCallouts?: boolean; cameraBiasX?: number; stageTheme?: StageTheme; localSlot?: number | null }
+  renderOpts?: {
+    hideCallouts?: boolean;
+    cameraBiasX?: number;
+    stageTheme?: StageTheme;
+    localSlot?: number | null;
+    lowQuality?: boolean;
+  }
 ): void {
   preloadStageAssets();
 
@@ -2082,7 +2108,8 @@ export function renderMatchFrame(
     timeSec,
     state.ultFlashTimer,
     state.ultFlashColor,
-    renderOpts?.stageTheme ?? state.stageTheme ?? 'sunset'
+    renderOpts?.stageTheme ?? state.stageTheme ?? 'sunset',
+    Boolean(renderOpts?.lowQuality)
   );
 
   ctx.save();
@@ -2093,7 +2120,7 @@ export function renderMatchFrame(
 
   drawArenaFloor(ctx, timeSec);
 
-  // Ground Team Ring + Local Player Hero Spotlight Beacon!
+  // Ground Team Ring + HIGH-VISIBILITY Golden Hero Beacon for Local Controlled Fighter!
   const localSlot = renderOpts?.localSlot ?? null;
   for (const f of state.fighters) {
     const isMe = localSlot !== null && f.slot === localSlot;
@@ -2102,20 +2129,31 @@ export function renderMatchFrame(
     const heightAboveGround = Math.max(0, GROUND_Y - f.y);
     const shadowScale = Math.max(0.35, 1 - heightAboveGround / 380);
 
-    // Subtle vertical golden spotlight beam behind the player's own controlled fighter
+    // Unmistakable golden spotlight column + rim halo directly on YOUR fighter
     if (isMe && !renderOpts?.hideCallouts) {
       ctx.save();
-      const beam = ctx.createLinearGradient(0, f.y - 210, 0, f.y + 8);
+      const beam = ctx.createLinearGradient(0, f.y - 250, 0, f.y + 12);
       beam.addColorStop(0, 'rgba(253, 224, 71, 0)');
-      beam.addColorStop(1, 'rgba(253, 224, 71, 0.24)');
+      beam.addColorStop(0.6, 'rgba(253, 224, 71, 0.22)');
+      beam.addColorStop(1, 'rgba(253, 224, 71, 0.42)');
       ctx.fillStyle = beam;
       ctx.beginPath();
-      ctx.moveTo(f.x - 24, f.y - 210);
-      ctx.lineTo(f.x + 24, f.y - 210);
-      ctx.lineTo(f.x + 56, f.y + 8);
-      ctx.lineTo(f.x - 56, f.y + 8);
+      ctx.moveTo(f.x - 32, f.y - 250);
+      ctx.lineTo(f.x + 32, f.y - 250);
+      ctx.lineTo(f.x + 70, f.y + 12);
+      ctx.lineTo(f.x - 70, f.y + 12);
       ctx.closePath();
       ctx.fill();
+
+      // Soft warm body rim oval behind local fighter so you NEVER lose track of yourself!
+      const rimPulse = 1 + Math.sin(timeSec * 6) * 0.05;
+      ctx.fillStyle = 'rgba(253, 224, 71, 0.22)';
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.65)';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.ellipse(f.x, f.y - 68, 48 * rimPulse, 74 * rimPulse, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
       ctx.restore();
     }
 
@@ -2123,22 +2161,34 @@ export function renderMatchFrame(
     ctx.beginPath();
     ctx.ellipse(f.x, GROUND_Y + 4, 38 * shadowScale, 10 * shadowScale, 0, 0, Math.PI * 2);
     ctx.fill();
+
+    // Non-controlled rings stay subtle so YOUR golden hero ring pops 3x brighter
     ctx.strokeStyle = tColor;
-    ctx.lineWidth = 3;
-    ctx.globalAlpha = 0.72 * shadowScale;
+    ctx.lineWidth = isMe ? 3.5 : 2.5;
+    ctx.globalAlpha = (isMe ? 0.95 : 0.4) * shadowScale;
     ctx.beginPath();
     ctx.ellipse(f.x, GROUND_Y + 4, 42 * shadowScale, 12 * shadowScale, 0, 0, Math.PI * 2);
     ctx.stroke();
 
-    // Pulsing golden outer beacon ring for local player
     if (isMe) {
-      const pulse = 1 + Math.sin(timeSec * 6.5) * 0.1;
+      const pulse = 1 + Math.sin(timeSec * 7.5) * 0.1;
       ctx.strokeStyle = '#FDE047';
-      ctx.lineWidth = 3.5;
-      ctx.globalAlpha = 0.92 * shadowScale;
+      ctx.lineWidth = 4;
+      ctx.globalAlpha = 0.96 * shadowScale;
       ctx.beginPath();
-      ctx.ellipse(f.x, GROUND_Y + 4, 52 * shadowScale * pulse, 15 * shadowScale * pulse, 0, 0, Math.PI * 2);
+      ctx.ellipse(f.x, GROUND_Y + 4, 58 * shadowScale * pulse, 17 * shadowScale * pulse, 0, 0, Math.PI * 2);
       ctx.stroke();
+
+      // 4 crisp golden ground compass chevrons rotating gently around your pedestal
+      ctx.fillStyle = '#FDE047';
+      for (let i = 0; i < 4; i++) {
+        const a = timeSec * 1.8 + (i * Math.PI) / 2;
+        const px = f.x + Math.cos(a) * 62 * shadowScale;
+        const py = GROUND_Y + 4 + Math.sin(a) * 18 * shadowScale;
+        ctx.beginPath();
+        ctx.arc(px, py, 3.8 * shadowScale, 0, Math.PI * 2);
+        ctx.fill();
+      }
     }
     ctx.globalAlpha = 1;
   }
@@ -2269,19 +2319,64 @@ export function renderTitleIntroFrame(
   ctx: CanvasRenderingContext2D,
   width: number,
   height: number,
-  timeSec: number
+  timeSec: number,
+  lowQuality = false
 ): void {
-  // Rich sunset sky backdrop behind the iconic Thụ Nginh fart-on-tire menu intro!
-  drawStageBackdrop(ctx, width, height, Math.sin(timeSec * 0.4) * 30, timeSec, 0, '#84CC16');
+  // Movie-grade cinematic sunset backdrop behind Thụ Nginh fart-on-tire intro!
+  drawStageBackdrop(ctx, width, height, Math.sin(timeSec * 0.35) * 42, timeSec, 0, '#84CC16', 'sunset', lowQuality);
+
+  // Sweeping cinema volumetric spotlights (golden + lime) crisscrossing the stage
+  if (!lowQuality) {
+    ctx.save();
+    ctx.globalAlpha = 0.14;
+    const s1 = width * 0.65 + Math.sin(timeSec * 0.9) * width * 0.14;
+    ctx.fillStyle = '#BEF264';
+    ctx.beginPath();
+    ctx.moveTo(width * 0.35, 0);
+    ctx.lineTo(width * 0.42, 0);
+    ctx.lineTo(s1 + 140, height);
+    ctx.lineTo(s1 - 120, height);
+    ctx.closePath();
+    ctx.fill();
+
+    const s2 = width * 0.72 + Math.cos(timeSec * 0.7) * width * 0.12;
+    ctx.fillStyle = '#FDE047';
+    ctx.beginPath();
+    ctx.moveTo(width * 0.92, 0);
+    ctx.lineTo(width * 0.98, 0);
+    ctx.lineTo(s2 + 120, height);
+    ctx.lineTo(s2 - 140, height);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
 
   const isMobile = width < 768;
   const centerX = isMobile ? width * 0.5 : width * 0.69;
-  const groundY = isMobile ? height * 0.86 : height * 0.82;
-  const sceneScale = isMobile ? Math.min(width / 460, 0.92) : Math.min(width / 1180, height / 640, 1.38);
+  const groundY = isMobile ? height * 0.84 : height * 0.81;
+  const breathZoom = 1 + Math.sin(timeSec * 1.1) * 0.03;
+  const sceneScale = (isMobile ? Math.min(width / 460, 0.92) : Math.min(width / 1180, height / 640, 1.42)) * breathZoom;
 
   ctx.save();
   ctx.translate(centerX, groundY);
   ctx.scale(sceneScale, sceneScale);
+
+  // Dramatic comic speed-burst rays pulsing on every puff!
+  const cyclePre = timeSec % 1.4;
+  const puffPre = cyclePre < 0.28 || (cyclePre > 0.45 && cyclePre < 0.72);
+  if (puffPre && !lowQuality) {
+    ctx.save();
+    ctx.strokeStyle = 'rgba(253, 224, 71, 0.35)';
+    ctx.lineWidth = 3;
+    for (let i = 0; i < 12; i++) {
+      const a = (i * Math.PI * 2) / 12 + timeSec * 1.4;
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(a) * 60, -68 + Math.sin(a) * 60);
+      ctx.lineTo(Math.cos(a) * 280, -68 + Math.sin(a) * 280);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
 
   // Comic stage spotlight beaming onto the duo
   const spotGrad = ctx.createRadialGradient(0, -110, 20, 0, -110, 260);
@@ -2433,6 +2528,178 @@ export function renderTitleIntroFrame(
   ctx.strokeText('ỌE! THÚI QUÁ!', tireX, -138 + Math.sin(timeSec * 12) * 5);
   ctx.fillStyle = '#FDE047';
   ctx.fillText('ỌE! THÚI QUÁ!', tireX, -138 + Math.sin(timeSec * 12) * 5);
+  ctx.restore();
+
+  ctx.restore();
+
+  // Sleek cinema widescreen letterbox bars framing the intro like a movie trailer!
+  const barH = Math.round(Math.min(34, height * 0.055));
+  ctx.fillStyle = 'rgba(4, 8, 15, 0.82)';
+  ctx.fillRect(0, 0, width, barH);
+  ctx.fillRect(0, height - barH, width, barH);
+}
+
+const ENTRANCE_LINES: Record<FighterId, string> = {
+  chi_nho: 'XOẸT! CẮT ĐÔI SÂN ĐẤU!',
+  thu_nginh: 'TỦM! DỌN ĐƯỜNG BẰNG KHÓI XANH!',
+  chanh_tho: 'EVO SL — VÈO QUA MÀN!',
+  bo_khang: 'ÙM BÒ! MUA VÉ SỐ CHIỀU NAY!',
+  james_jesp: 'MÔ TÊ RĂNG RỨA HẢ SẾP?!',
+  bu_ngao: 'LỐP XE QUÁI VẬT XUẤT KÍCH!',
+  dat_mit: 'ÔNG NỘI ĐẨY XE NÔI TỚI ĐÂY!',
+  than_lan: 'BÙM! MIỆNG NỔ NHƯ PHÁO!',
+  o_chan: 'DÀN EM GÁI MỞ MÀN!',
+  lay: 'NAMASTE — DISCO KHAI TRẬN!',
+};
+
+// Unique per-fighter cinematic entrance transition wiping smoothly into the live arena!
+export function renderEntranceTransition(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  fighterId: FighterId,
+  progress: number, // 0 -> 1
+  timeSec: number
+): void {
+  const spec = getFighterSpec(fighterId);
+  const fadeOut = progress < 0.7 ? 1 : Math.max(0, 1 - (progress - 0.7) / 0.3);
+  const ease = 1 - Math.pow(1 - Math.min(1, progress / 0.45), 3);
+
+  ctx.save();
+  ctx.globalAlpha = fadeOut;
+
+  // Dynamic sweeping background curtain in fighter's signature color
+  const wipeX = progress > 0.65 ? ((progress - 0.65) / 0.35) * width * 1.2 : 0;
+  ctx.fillStyle = '#071117';
+  ctx.fillRect(wipeX, 0, width, height);
+
+  // Diagonal accent ribbon
+  ctx.fillStyle = spec.accentColor;
+  ctx.beginPath();
+  ctx.moveTo(wipeX - width * 0.15, height * 0.35);
+  ctx.lineTo(wipeX + width * 1.15, height * 0.22);
+  ctx.lineTo(wipeX + width * 1.15, height * 0.76);
+  ctx.lineTo(wipeX - width * 0.15, height * 0.89);
+  ctx.closePath();
+  ctx.fill();
+
+  // Signature prop/effect motion unique to each fighter!
+  ctx.save();
+  ctx.translate(width * 0.5, height * 0.52);
+  if (fighterId === 'chi_nho') {
+    ctx.strokeStyle = '#FFFFFF';
+    ctx.lineWidth = 10;
+    ctx.beginPath();
+    ctx.moveTo(-width * 0.5, -height * 0.3 * ease);
+    ctx.lineTo(width * 0.5, height * 0.3 * ease);
+    ctx.moveTo(-width * 0.5, height * 0.3 * ease);
+    ctx.lineTo(width * 0.5, -height * 0.3 * ease);
+    ctx.stroke();
+  } else if (fighterId === 'thu_nginh') {
+    ctx.fillStyle = 'rgba(163, 230, 53, 0.55)';
+    for (let i = -2; i <= 2; i++) {
+      ctx.beginPath();
+      ctx.arc(i * 95 * ease, Math.sin(timeSec * 8 + i) * 28, 72 + Math.abs(i) * 14, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  } else if (fighterId === 'than_lan') {
+    ctx.fillStyle = 'rgba(253, 224, 71, 0.5)';
+    ctx.beginPath();
+    ctx.arc(0, 0, 80 + ease * 260, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (fighterId === 'o_chan') {
+    ctx.fillStyle = '#FBCFE8';
+    ctx.font = '900 42px sans-serif';
+    ctx.textAlign = 'center';
+    for (let i = -2; i <= 2; i++) {
+      ctx.fillText('♥', i * 110 * ease, Math.cos(timeSec * 7 + i) * 48);
+    }
+  } else if (fighterId === 'lay') {
+    ctx.strokeStyle = '#2DD4BF';
+    ctx.lineWidth = 6;
+    for (let r = 1; r <= 3; r++) {
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 70 * ease, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+  } else if (fighterId === 'chanh_tho') {
+    ctx.strokeStyle = '#FFFFFF';
+    ctx.lineWidth = 5;
+    for (let i = -3; i <= 3; i++) {
+      ctx.beginPath();
+      ctx.moveTo(-width * 0.5, i * 36);
+      ctx.lineTo(-width * 0.5 + width * 1.1 * ease, i * 36);
+      ctx.stroke();
+    }
+  } else if (fighterId === 'bo_khang') {
+    // Golden lottery tickets sweeping diagonally
+    ctx.fillStyle = '#FDE047';
+    for (let i = -2; i <= 2; i++) {
+      ctx.save();
+      ctx.translate(i * 115 * (ease - 0.1), Math.sin(timeSec * 10 + i) * 40);
+      ctx.rotate(timeSec * 6 + i);
+      ctx.fillRect(-20, -10, 40, 20);
+      ctx.restore();
+    }
+  } else if (fighterId === 'bu_ngao') {
+    ctx.strokeStyle = '#0F172A';
+    ctx.lineWidth = 20;
+    ctx.beginPath();
+    ctx.arc((progress - 0.5) * width * 1.1, 0, 72, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  // Animated Fighter zooming in performing their signature action!
+  const fX = width * (0.18 + ease * 0.32) - (progress > 0.65 ? (progress - 0.65) * 200 : 0);
+  const fScale = Math.min(2.1, Math.max(1.25, height / 340));
+  ctx.save();
+  ctx.translate(fX, height * 0.72);
+  ctx.scale(fScale, fScale);
+  drawFighterBody(ctx, fighterId, {
+    facing: 1,
+    action: fighterId === 'chanh_tho' ? 'dash' : fighterId === 'lay' ? 'skill2' : 'skill1',
+    specialForm:
+      fighterId === 'bu_ngao'
+        ? 'tire'
+        : fighterId === 'dat_mit'
+          ? 'grandpa'
+          : fighterId === 'lay'
+            ? 'yoga'
+            : fighterId === 'chi_nho'
+              ? 'flex'
+              : 'none',
+    walkCycle: timeSec * 10,
+    timeSec,
+    hitFlash: false,
+    armor: false,
+    reflect: fighterId === 'lay',
+    speedBuff: fighterId === 'chanh_tho',
+    confuse: false,
+    hypnotized: false,
+    slow: false,
+    squashX: 1 + (1 - ease) * 0.25,
+    squashY: 1 - (1 - ease) * 0.14,
+    actionProgress: 0.45,
+  });
+  ctx.restore();
+
+  // Big bold entrance line
+  ctx.save();
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = `900 italic ${Math.round(Math.min(46, width * 0.06))}px "Barlow Condensed", sans-serif`;
+  ctx.lineWidth = 8;
+  ctx.strokeStyle = '#071117';
+  const line = ENTRANCE_LINES[fighterId];
+  ctx.strokeText(line, width * 0.5, height * 0.24);
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fillText(line, width * 0.5, height * 0.24);
+
+  ctx.font = `800 ${Math.round(Math.min(24, width * 0.036))}px "Barlow Condensed", sans-serif`;
+  ctx.fillStyle = '#FDE047';
+  ctx.strokeText(`${spec.name.toUpperCase()} XUẤT TRẬN!`, width * 0.5, height * 0.84);
+  ctx.fillText(`${spec.name.toUpperCase()} XUẤT TRẬN!`, width * 0.5, height * 0.84);
   ctx.restore();
 
   ctx.restore();

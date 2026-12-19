@@ -17,3 +17,9 @@
 - **Winning Edit:** Added `region: singapore` in `render.yaml`, recreated Web Service in Singapore, quantized server JSON snapshots, set `perMessageDeflate: false` + `socket.setNoDelay(true)`.
 - **Evidence:** Live screenshot ping dropped from `243ms` to `54ms` on mobile (`PLZ39`).
 - **Reuse Rule:** Always specify `region: singapore` in `render.yaml` upfront for Vietnam/SEA multiplayer apps because Render does not migrate existing services' regions.
+
+## 2026-12-19 — Adaptive Graphics Tier + Per-Fighter Entrance Transitions
+- **Failure / Bottleneck:** High visual polish (volumetric beams, 2x DPR, extra clouds) can drop FPS on budget phones, while plain round starts felt abrupt and local player blended into 2v2 crowds.
+- **Winning Edit:** Added automatic FPS governor in `src/App.tsx` (`lowQuality` starts true on small/<=4-core devices and auto-triggers if rolling `avgDt > 0.022s`, capping DPR to `1.15x` and skipping volumetric beams/extra clouds). Added high-contrast golden hero pedestal + compass dots + rim aura oval around `localSlot`, cinema letterbox + spotlights on `renderTitleIntroFrame`, and 10 unique `renderEntranceTransition` intros.
+- **Evidence:** `node` smoke-test ran all 10 fighter entrances (`0.25` & `0.8` progress across `1280x720` and `844x390`), both quality tiers, and `6/6` unit tests passed.
+- **Reuse Rule:** Pair high-craft canvas overlays with a zero-config rolling-FPS quality tier so desktop gets cinema polish while budget phones stay locked at 60fps.

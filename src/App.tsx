@@ -17,7 +17,12 @@ import {
   stepMatch,
 } from './game/engine.ts';
 import { ParticlePool } from './game/particles.ts';
-import { preloadStageAssets, renderMatchFrame, renderTitleIntroFrame } from './game/renderer.ts';
+import {
+  preloadStageAssets,
+  renderEntranceTransition,
+  renderMatchFrame,
+  renderTitleIntroFrame,
+} from './game/renderer.ts';
 import { FIGHTER_ROSTER, getFighterSpec } from './game/roster.ts';
 import type {
   AiDifficulty,
@@ -182,6 +187,9 @@ export default function App() {
   const lastSentOnlineInputRef = useRef<InputState>(emptyInput());
   const socketRef = useRef<RoomSocketClient | null>(null);
   const onlineTargetRef = useRef<MatchState | null>(null);
+  const entranceTimerRef = useRef<number>(0);
+  const entranceFighterRef = useRef<FighterId>('bo_khang');
+  const lowQualityRef = useRef<boolean>(false);
 
   const [hud, setHud] = useState<HudSnapshot>(() =>
     buildHudSnapshot(
@@ -346,6 +354,9 @@ export default function App() {
           } else if (msg.room.status === 'playing' && screenRef.current !== 'playing') {
             particlesRef.current.clear();
             setEndSummary(null);
+            const mySlot = onlineSlotRef.current ?? 0;
+            entranceFighterRef.current = msg.room.players[mySlot]?.fighterId ?? 'bo_khang';
+            entranceTimerRef.current = 1.2;
             setScreen('playing');
           } else if (msg.room.status === 'waiting') {
             setScreen('lobby');
@@ -596,9 +607,14 @@ export default function App() {
     const resize = () => {
       width = window.innerWidth;
       height = window.innerHeight;
-      // Lower DPR cap on phones for locked 60fps & zero touch-to-glass lag!
+      // Adaptive DPR: crisp 2x on strong desktops, ultra-fast 1.15x on weak/small phones!
       const isPhoneSize = Math.min(width, height) < 600 || width < 900;
-      const dpr = Math.min(window.devicePixelRatio || 1, isPhoneSize ? 1.25 : 2);
+      const cores = typeof navigator !== 'undefined' ? navigator.hardwareConcurrency || 4 : 4;
+      if (isPhoneSize || cores <= 4) {
+        lowQualityRef.current = true;
+      }
+      const dprCap = lowQualityRef.current ? 1.15 : isPhoneSize ? 1.25 : 2;
+      const dpr = Math.min(window.devicePixelRatio || 1, dprCap);
       canvas.width = Math.round(width * dpr);
       canvas.height = Math.round(height * dpr);
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -623,6 +639,8 @@ export default function App() {
     let onlineSendAccum = 0;
     let pingAccum = 0;
     let prevPhaseForHud = matchRef.current.phase;
+    let fpsSampleSum = 0;
+    let fpsSampleCount = 0;
 
     const loop = (now: number) => {
       const rawDt = (now - lastTime) / 1000;
@@ -630,6 +648,21 @@ export default function App() {
       const dt = Math.min(Math.max(rawDt, 0), 0.05);
       const timeSec = now / 1000;
       const currentScreen = screenRef.current;
+
+      // Adaptive FPS governor: auto-switches to lean mode if a weak device dips below ~45fps!
+      if (rawDt > 0.001 && rawDt < 0.25 && !lowQualityRef.current) {
+        fpsSampleSum += rawDt;
+        fpsSampleCount += 1;
+        if (fpsSampleCount >= 45) {
+          const avgDt = fpsSampleSum / fpsSampleCount;
+          fpsSampleSum = 0;
+          fpsSampleCount = 0;
+          if (avgDt > 0.022) {
+            lowQualityRef.current = true;
+            resize();
+          }
+        }
+      }
 
       if (currentScreen === 'playing') {
         staticRenderedScreen = null;
@@ -758,7 +791,15 @@ export default function App() {
         renderMatchFrame(ctx, width, height, state, particlesRef.current, timeSec, {
           stageTheme: stageThemeRef.current,
           localSlot: modeRef.current === 'online' ? onlineSlotRef.current : 0,
+          lowQuality: lowQualityRef.current,
         });
+
+        // Smooth per-fighter cinematic entrance transition wiping straight into the arena!
+        if (entranceTimerRef.current > 0) {
+          entranceTimerRef.current = Math.max(0, entranceTimerRef.current - dt);
+          const progress = 1 - entranceTimerRef.current / 1.25;
+          renderEntranceTransition(ctx, width, height, entranceFighterRef.current, progress, timeSec);
+        }
 
         // Throttled HUD updates (~12Hz on mobile to save CPU for locked 60fps canvas!)
         hudSyncAccum += dt;
@@ -771,7 +812,7 @@ export default function App() {
         }
       } else if (currentScreen === 'title') {
         staticRenderedScreen = null;
-        renderTitleIntroFrame(ctx, width, height, timeSec);
+        renderTitleIntroFrame(ctx, width, height, timeSec, lowQualityRef.current);
       } else if (staticRenderedScreen !== currentScreen) {
         // Draw one clean static backdrop frame when entering paused/gameover/select/lobby
         staticRenderedScreen = currentScreen;
@@ -825,6 +866,8 @@ export default function App() {
       setEndSummary(null);
       const [n1, n2] = getPlayerLabels();
       setHud(buildHudSnapshot(fresh, ghostHpRef.current, n1, n2, null));
+      entranceFighterRef.current = chosenP1;
+      entranceTimerRef.current = 1.25;
       setScreen('playing');
       window.setTimeout(() => canvasRef.current?.focus(), 20);
     },

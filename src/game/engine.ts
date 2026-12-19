@@ -19,6 +19,24 @@ export const GRAVITY = 1880;
 export const ROUND_DURATION = 99;
 export const WINS_NEEDED = 2;
 
+export interface ArenaPlatform {
+  x: number;
+  y: number;
+  w: number;
+  label?: string;
+}
+
+export const ARENA_PLATFORMS: ArenaPlatform[] = [
+  { x: 185, y: 425, w: 230, label: 'KỆ TRÁI' },
+  { x: 865, y: 425, w: 230, label: 'KỆ PHẢI' },
+  { x: 515, y: 318, w: 250, label: 'CẦU CAO' },
+];
+
+export const BOUNCE_PADS = [
+  { x: 122, y: GROUND_Y, radius: 34 },
+  { x: 1158, y: GROUND_Y, radius: 34 },
+];
+
 export function emptyInput(): InputState {
   return {
     left: false,
@@ -33,8 +51,9 @@ export function emptyInput(): InputState {
   };
 }
 
-function createFighterState(slot: 0 | 1, fighterId: FighterId): FighterState {
+function createFighterState(slot: 0 | 1, fighterId: FighterId, hpMultiplier = 1): FighterState {
   const spec = getFighterSpec(fighterId);
+  const scaledHp = Math.max(40, Math.round(spec.maxHp * clamp(hpMultiplier, 0.5, 5)));
   return {
     slot,
     fighterId,
@@ -44,8 +63,8 @@ function createFighterState(slot: 0 | 1, fighterId: FighterId): FighterState {
     vy: 0,
     facing: slot === 0 ? 1 : -1,
     grounded: true,
-    hp: spec.maxHp,
-    maxHp: spec.maxHp,
+    hp: scaledHp,
+    maxHp: scaledHp,
     energy: 25,
     maxEnergy: 100,
     action: 'idle',
@@ -82,14 +101,15 @@ function createFighterState(slot: 0 | 1, fighterId: FighterId): FighterState {
   };
 }
 
-export function createMatchState(p1Id: FighterId, p2Id: FighterId): MatchState {
+export function createMatchState(p1Id: FighterId, p2Id: FighterId, hpMultiplier = 1): MatchState {
+  const mult = clamp(hpMultiplier, 0.5, 5);
   return {
     tick: 0,
     round: 1,
     maxRounds: 3,
     wins: [0, 0],
     phase: 'countdown',
-    phaseTimer: 1.9,
+    phaseTimer: 1.15,
     roundTimer: ROUND_DURATION,
     hitstopTimer: 0,
     shakeTrauma: 0,
@@ -99,7 +119,8 @@ export function createMatchState(p1Id: FighterId, p2Id: FighterId): MatchState {
     ultBannerSlot: 0,
     winnerSlot: null,
     roundWinnerSlot: null,
-    fighters: [createFighterState(0, p1Id), createFighterState(1, p2Id)],
+    hpMultiplier: mult,
+    fighters: [createFighterState(0, p1Id, mult), createFighterState(1, p2Id, mult)],
     projectiles: [],
     callouts: [],
     events: [],
@@ -110,10 +131,11 @@ export function createMatchState(p1Id: FighterId, p2Id: FighterId): MatchState {
 }
 
 export function resetForNextRound(state: MatchState): void {
+  const mult = state.hpMultiplier ?? 1;
   const p1PrevEnergy = Math.min(40, Math.round(state.fighters[0].energy * 0.45));
   const p2PrevEnergy = Math.min(40, Math.round(state.fighters[1].energy * 0.45));
-  const f0 = createFighterState(0, state.fighters[0].fighterId);
-  const f1 = createFighterState(1, state.fighters[1].fighterId);
+  const f0 = createFighterState(0, state.fighters[0].fighterId, mult);
+  const f1 = createFighterState(1, state.fighters[1].fighterId, mult);
   f0.energy = Math.max(25, p1PrevEnergy);
   f1.energy = Math.max(25, p2PrevEnergy);
   state.fighters = [f0, f1];
@@ -121,7 +143,7 @@ export function resetForNextRound(state: MatchState): void {
   state.callouts = [];
   state.roundTimer = ROUND_DURATION;
   state.phase = 'countdown';
-  state.phaseTimer = 1.9;
+  state.phaseTimer = 1.15;
   state.roundWinnerSlot = null;
   state.hitstopTimer = 0;
   state.shakeTrauma = 0;
@@ -271,7 +293,7 @@ function applyDamage(
       defender.hypnotizeTimer = Math.max(defender.hypnotizeTimer ?? 0, extra.hypnotize);
     }
 
-    state.hitstopTimer = Math.max(state.hitstopTimer, heavy ? 0.065 : 0.032);
+    state.hitstopTimer = Math.max(state.hitstopTimer, heavy ? 0.04 : 0.02);
     state.shakeTrauma = clamp(state.shakeTrauma + (heavy ? 0.52 : 0.22), 0, 1);
 
     emitEvent(
@@ -320,7 +342,7 @@ function triggerKO(state: MatchState, winnerSlot: 0 | 1, loser: FighterState): v
   winner.actionTimer = 2.0;
   winner.vx = 0;
 
-  state.hitstopTimer = 0.14;
+  state.hitstopTimer = 0.08;
   state.shakeTrauma = 1;
   state.wins[winnerSlot] += 1;
   state.roundWinnerSlot = winnerSlot;
@@ -1485,6 +1507,7 @@ function stepFighter(
   } else {
     // Gravity & position integration
     const prevX = f.x;
+    const prevY = f.y;
     f.vy += GRAVITY * dt;
     f.x += f.vx * dt;
     f.y += f.vy * dt;
@@ -1494,17 +1517,75 @@ function stepFighter(
       f.walkCycle += Math.abs(f.x - prevX) * 0.065;
     }
 
+    // One-way Arena Platforms (jump through from below, land on top; hold Block/S/Down to drop!)
+    let landedOnPlatform = false;
+    const wantsDrop = input.block && f.grounded && f.y < GROUND_Y - 10;
+    if (!wantsDrop && f.vy >= 0) {
+      for (const plat of ARENA_PLATFORMS) {
+        if (
+          f.x >= plat.x - 16 &&
+          f.x <= plat.x + plat.w + 16 &&
+          prevY <= plat.y + 8 &&
+          f.y >= plat.y
+        ) {
+          if (!f.grounded && f.vy > 220) {
+            f.squashX = 1.24;
+            f.squashY = 0.76;
+          }
+          f.y = plat.y;
+          f.vy = 0;
+          f.grounded = true;
+          landedOnPlatform = true;
+          if (f.action === 'jump') {
+            f.action = Math.abs(f.vx) > 20 ? 'walk' : 'idle';
+          }
+          break;
+        }
+      }
+    } else if (wantsDrop) {
+      f.y += 10;
+      f.vy = 140;
+      f.grounded = false;
+    }
+
     // Ground collision
-    if (f.y >= GROUND_Y) {
+    if (!landedOnPlatform && f.y >= GROUND_Y) {
       if (!f.grounded && f.vy > 220) {
-        f.squashX = 1.22;
-        f.squashY = 0.78;
+        f.squashX = 1.24;
+        f.squashY = 0.76;
       }
       f.y = GROUND_Y;
       f.vy = 0;
       f.grounded = true;
       if (f.action === 'jump') {
         f.action = Math.abs(f.vx) > 20 ? 'walk' : 'idle';
+      }
+
+      // Corner Bounce Pads! Launch sky-high with hilarious BOING!
+      if (f.action !== 'ko') {
+        for (const pad of BOUNCE_PADS) {
+          if (Math.abs(f.x - pad.x) <= pad.radius && f.vy === 0 && !input.block) {
+            f.vy = -860;
+            f.grounded = false;
+            f.squashX = 0.78;
+            f.squashY = 1.28;
+            emitEvent(state, 'jump', pad.x, GROUND_Y - 12, f.slot, '#FDE047', 1.2);
+            addCallout(state, pad.x, GROUND_Y - 90, 'BOING!', '#FDE047', 0.75, 1.05);
+            break;
+          }
+        }
+      }
+    } else if (!landedOnPlatform && f.y < GROUND_Y - 2) {
+      // Check if fighter walked off a platform edge
+      let stillOnPlat = false;
+      for (const plat of ARENA_PLATFORMS) {
+        if (Math.abs(f.y - plat.y) <= 4 && f.x >= plat.x - 16 && f.x <= plat.x + plat.w + 16) {
+          stillOnPlat = true;
+          break;
+        }
+      }
+      if (!stillOnPlat) {
+        f.grounded = false;
       }
     }
   }

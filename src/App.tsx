@@ -88,6 +88,7 @@ export default function App() {
   const [mode, setMode] = useState<GameMode>(() => (initialRoomParam.length >= 4 ? 'online' : 'ai'));
   const [p1Id, setP1Id] = useState<FighterId>('bo_khang');
   const [p2Id, setP2Id] = useState<FighterId>('chi_nho');
+  const [hpMultiplier, setHpMultiplier] = useState<number>(1);
   const [activePickSlot, setActivePickSlot] = useState<0 | 1>(0);
   const [muted, setMuted] = useState(false);
   const [showTouchControls, setShowTouchControls] = useState<boolean>(() => {
@@ -242,6 +243,7 @@ export default function App() {
           setMode('online');
           setOnlineSlot(msg.slot);
           setOnlineRoom(msg.room);
+          if (msg.room.hpMultiplier) setHpMultiplier(msg.room.hpMultiplier);
           if (msg.room.players[0]) setP1Id(msg.room.players[0].fighterId);
           if (msg.room.players[1]) setP2Id(msg.room.players[1].fighterId);
           if (msg.room.status === 'selecting') {
@@ -253,6 +255,7 @@ export default function App() {
         }
         if (msg.type === 'room_update') {
           setOnlineRoom(msg.room);
+          if (msg.room.hpMultiplier) setHpMultiplier(msg.room.hpMultiplier);
           if (msg.room.players[0]) setP1Id(msg.room.players[0].fighterId);
           if (msg.room.players[1]) setP2Id(msg.room.players[1].fighterId);
           if (msg.room.status === 'selecting' && screenRef.current !== 'select') {
@@ -627,10 +630,10 @@ export default function App() {
   }, [muted]);
 
   const handleStartMatchLocal = useCallback(
-    (chosenP1 = p1Id, chosenP2 = p2Id) => {
+    (chosenP1 = p1Id, chosenP2 = p2Id, mult = hpMultiplier) => {
       soundEngine.unlock();
       soundEngine.playClick();
-      const fresh = createMatchState(chosenP1, chosenP2);
+      const fresh = createMatchState(chosenP1, chosenP2, mult);
       matchRef.current = fresh;
       aiBrainRef.current = createBotBrain();
       particlesRef.current.clear();
@@ -639,8 +642,21 @@ export default function App() {
       const [n1, n2] = getPlayerLabels();
       setHud(buildHudSnapshot(fresh, ghostHpRef.current, n1, n2));
       setScreen('playing');
+      window.setTimeout(() => canvasRef.current?.focus(), 20);
     },
-    [p1Id, p2Id, getPlayerLabels]
+    [p1Id, p2Id, hpMultiplier, getPlayerLabels]
+  );
+
+  const handleChangeHpMultiplier = useCallback(
+    (mult: number) => {
+      soundEngine.unlock();
+      soundEngine.playClick();
+      setHpMultiplier(mult);
+      if (mode === 'online') {
+        socketRef.current?.send({ type: 'set_hp_multiplier', hpMultiplier: mult });
+      }
+    },
+    [mode]
   );
 
   const handleSelectFighter = useCallback(
@@ -759,8 +775,9 @@ export default function App() {
       {/* Isolated full-viewport game canvas */}
       <canvas
         ref={canvasRef}
+        tabIndex={0}
         data-testid="game-canvas"
-        className="fixed inset-0 w-full h-full block"
+        className="fixed inset-0 w-full h-full block outline-none"
       />
 
       {screen === 'title' && (
@@ -812,8 +829,10 @@ export default function App() {
           onChangePickSlot={setActivePickSlot}
           onSelectFighter={handleSelectFighter}
           onRandomize={handleRandomize}
-          onStartMatch={() => handleStartMatchLocal(p1Id, p2Id)}
+          onStartMatch={() => handleStartMatchLocal(p1Id, p2Id, hpMultiplier)}
           onBack={handleLeaveToTitle}
+          hpMultiplier={hpMultiplier}
+          onChangeHpMultiplier={handleChangeHpMultiplier}
           onlineRoom={onlineRoom}
           onlineSlot={onlineSlot}
           onToggleReady={handleToggleReady}

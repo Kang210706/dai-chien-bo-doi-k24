@@ -1,4 +1,4 @@
-import { ARENA_WIDTH, GROUND_Y } from './engine.ts';
+import { ARENA_PLATFORMS, ARENA_WIDTH, BOUNCE_PADS, GROUND_Y } from './engine.ts';
 import type { ParticlePool } from './particles.ts';
 import { getFighterSpec } from './roster.ts';
 import type { FighterId, FighterState, MatchState, ProjectileState } from './types.ts';
@@ -34,34 +34,79 @@ function ensureCachedBackdrop(viewW: number, viewH: number): HTMLCanvasElement |
   const octx = off.getContext('2d');
   if (!octx) return null;
 
+  // Vibrant Comic Sunset Rooftop Arena (cached once — blazing fast 60fps!)
   const sky = octx.createLinearGradient(0, 0, 0, padH);
-  sky.addColorStop(0, '#5E8EC9');
-  sky.addColorStop(0.55, '#8DB4E0');
-  sky.addColorStop(0.75, '#42A09B');
-  sky.addColorStop(1, '#2B343E');
+  sky.addColorStop(0, '#1E1B4B');
+  sky.addColorStop(0.28, '#7C2D52');
+  sky.addColorStop(0.58, '#EA580C');
+  sky.addColorStop(0.76, '#FBBF24');
+  sky.addColorStop(1, '#1E293B');
   octx.fillStyle = sky;
   octx.fillRect(0, 0, padW, padH);
 
-  if (bgLoaded && bgImage && bgImage.naturalWidth > 0) {
-    const imgRatio = bgImage.naturalWidth / bgImage.naturalHeight;
-    const drawH = Math.max(padH * 1.06, padW / imgRatio);
-    const drawW = drawH * imgRatio;
-    const dx = (padW - drawW) * 0.5;
-    const dy = padH - drawH + 14;
-    octx.drawImage(bgImage, dx, dy, drawW, drawH);
-  } else {
-    octx.fillStyle = '#47A39D';
-    octx.fillRect(padW * 0.25, padH * 0.2, padW * 0.5, padH * 0.55);
-    octx.fillStyle = '#F8FAFC';
-    octx.fillRect(padW * 0.3, padH * 0.35, padW * 0.4, padH * 0.4);
+  // Huge stylized comic sunset sun with subtle rings
+  const sunX = padW * 0.5;
+  const sunY = padH * 0.54;
+  const sunR = Math.min(padW, padH) * 0.24;
+  octx.fillStyle = 'rgba(253, 224, 71, 0.14)';
+  octx.beginPath();
+  octx.arc(sunX, sunY, sunR * 1.45, 0, Math.PI * 2);
+  octx.fill();
+  const sunGrad = octx.createLinearGradient(sunX, sunY - sunR, sunX, sunY + sunR);
+  sunGrad.addColorStop(0, '#FEF08A');
+  sunGrad.addColorStop(0.6, '#FB923C');
+  sunGrad.addColorStop(1, '#E11D48');
+  octx.fillStyle = sunGrad;
+  octx.beginPath();
+  octx.arc(sunX, sunY, sunR, 0, Math.PI * 2);
+  octx.fill();
+
+  // Retro sunset stripe cutouts on sun bottom
+  octx.fillStyle = '#9A3412';
+  for (let i = 0; i < 4; i++) {
+    const sy = sunY + sunR * (0.24 + i * 0.18);
+    octx.fillRect(sunX - sunR, sy, sunR * 2, 4 + i * 2.5);
   }
 
-  // Top atmospheric scrim baked once for HUD legibility
-  const topScrim = octx.createLinearGradient(0, 0, 0, padH * 0.26);
-  topScrim.addColorStop(0, 'rgba(9, 19, 25, 0.58)');
-  topScrim.addColorStop(1, 'rgba(9, 19, 25, 0)');
+  // Stylized Saigon / K24 City Skyline Silhouette with warm lit windows
+  octx.fillStyle = '#1E1B3A';
+  const buildings = [
+    [0.02, 0.24, 0.08], [0.1, 0.34, 0.07], [0.17, 0.2, 0.09],
+    [0.27, 0.38, 0.06], [0.34, 0.27, 0.08], [0.43, 0.18, 0.06],
+    [0.52, 0.22, 0.07], [0.6, 0.42, 0.065], [0.68, 0.26, 0.085],
+    [0.77, 0.35, 0.07], [0.85, 0.23, 0.08], [0.93, 0.3, 0.08],
+  ];
+  for (const [bx, bh, bw] of buildings) {
+    const x = bx * padW;
+    const w = bw * padW;
+    const h = bh * padH;
+    const y = padH * 0.8 - h;
+    octx.fillStyle = '#1E1B3A';
+    octx.fillRect(x, y, w, h + padH * 0.25);
+    // Warm lit window dots
+    octx.fillStyle = 'rgba(253, 224, 71, 0.45)';
+    for (let wy = y + 14; wy < padH * 0.72; wy += 18) {
+      for (let wx = x + 8; wx < x + w - 12; wx += 14) {
+        if (((wx * 7 + wy * 13) % 5) !== 0) {
+          octx.fillRect(wx, wy, 7, 9);
+        }
+      }
+    }
+  }
+
+  // Stadium parapet railing wall behind fighting floor
+  const railY = padH * 0.66;
+  octx.fillStyle = '#0F172A';
+  octx.fillRect(0, railY, padW, padH * 0.35);
+  octx.fillStyle = '#334155';
+  octx.fillRect(0, railY - 6, padW, 8);
+
+  // Subtle top atmospheric scrim for crisp HUD legibility
+  const topScrim = octx.createLinearGradient(0, 0, 0, padH * 0.24);
+  topScrim.addColorStop(0, 'rgba(9, 13, 28, 0.62)');
+  topScrim.addColorStop(1, 'rgba(9, 13, 28, 0)');
   octx.fillStyle = topScrim;
-  octx.fillRect(0, 0, padW, padH * 0.26);
+  octx.fillRect(0, 0, padW, padH * 0.24);
 
   cachedBgCanvas = off;
   cachedBgW = padW;
@@ -109,14 +154,16 @@ function drawStageBackdrop(
     ctx.fillRect(0, 0, viewW, viewH);
   }
 
-  // Subtle floating sunlit dust motes for living stage
+  // Drifting stylized puffy clouds + twinkling sky sparkles
   ctx.save();
-  ctx.fillStyle = 'rgba(255, 255, 240, 0.28)';
-  for (let i = 0; i < 10; i++) {
-    const px = ((i * 193 + timeSec * (14 + (i % 4) * 5)) % (viewW + 40)) - 20;
-    const py = viewH * 0.18 + ((i * 89) % (viewH * 0.55)) + Math.sin(timeSec * 1.4 + i) * 7;
+  ctx.fillStyle = 'rgba(255, 237, 213, 0.28)';
+  for (let i = 0; i < 4; i++) {
+    const cx = ((i * 390 + timeSec * (14 + i * 3)) % (viewW + 260)) - 130;
+    const cy = viewH * (0.14 + (i % 2) * 0.08);
     ctx.beginPath();
-    ctx.arc(px, py, 1.8 + (i % 3) * 0.7, 0, Math.PI * 2);
+    ctx.arc(cx, cy, 26, 0, Math.PI * 2);
+    ctx.arc(cx + 28, cy - 8, 32, 0, Math.PI * 2);
+    ctx.arc(cx + 62, cy, 24, 0, Math.PI * 2);
     ctx.fill();
   }
   ctx.restore();
@@ -140,39 +187,155 @@ function drawStageBackdrop(
   }
 }
 
-function drawArenaFloor(ctx: CanvasRenderingContext2D): void {
-  // Grounded dark asphalt courtyard overlay aligned with BOSCH TGA foreground road
-  const floorGrad = ctx.createLinearGradient(0, GROUND_Y - 14, 0, GROUND_Y + 180);
-  floorGrad.addColorStop(0, 'rgba(25, 34, 42, 0.35)');
-  floorGrad.addColorStop(0.18, 'rgba(24, 32, 40, 0.82)');
-  floorGrad.addColorStop(1, 'rgba(13, 20, 26, 0.96)');
-  ctx.fillStyle = floorGrad;
-  ctx.fillRect(-160, GROUND_Y - 14, ARENA_WIDTH + 320, 220);
-
-  // Subtle BOSCH teal curb highlight, corner beacons & road dashed line
-  ctx.fillStyle = 'rgba(69, 163, 157, 0.72)';
-  ctx.fillRect(40, GROUND_Y - 3, ARENA_WIDTH - 80, 3.5);
-
-  // Subtle corner arena boundary pylons
-  [68, ARENA_WIDTH - 68].forEach((px) => {
-    ctx.fillStyle = '#0F172A';
-    ctx.fillRect(px - 6, GROUND_Y - 46, 12, 46);
-    ctx.fillStyle = '#38BDF8';
-    ctx.fillRect(px - 3, GROUND_Y - 40, 6, 12);
-    ctx.fillStyle = 'rgba(56, 189, 248, 0.22)';
-    ctx.beginPath();
-    ctx.arc(px, GROUND_Y - 34, 18, 0, Math.PI * 2);
-    ctx.fill();
-  });
-
-  ctx.strokeStyle = 'rgba(241, 245, 249, 0.35)';
-  ctx.lineWidth = 4;
-  ctx.setLineDash([34, 28]);
+function drawArenaFloor(ctx: CanvasRenderingContext2D, timeSec: number): void {
+  // Festive overhead pennant flags swaying in the breeze!
+  ctx.save();
+  ctx.strokeStyle = '#F8FAFC';
+  ctx.lineWidth = 2.5;
   ctx.beginPath();
-  ctx.moveTo(70, GROUND_Y + 26);
-  ctx.lineTo(ARENA_WIDTH - 70, GROUND_Y + 26);
+  ctx.moveTo(40, 175);
+  ctx.quadraticCurveTo(ARENA_WIDTH * 0.5, 232, ARENA_WIDTH - 40, 175);
+  ctx.stroke();
+  const flagColors = ['#E11D48', '#FBBF24', '#38BDF8', '#22C55E', '#A855F7'];
+  for (let i = 0; i < 14; i++) {
+    const t = (i + 0.5) / 14;
+    const fx = 40 + (ARENA_WIDTH - 80) * t;
+    const curveY = (1 - t) * (1 - t) * 175 + 2 * (1 - t) * t * 232 + t * t * 175;
+    const sway = Math.sin(timeSec * 3.5 + i * 0.7) * 5;
+    ctx.fillStyle = flagColors[i % flagColors.length];
+    ctx.beginPath();
+    ctx.moveTo(fx - 14, curveY);
+    ctx.lineTo(fx + 14, curveY);
+    ctx.lineTo(fx + sway, curveY + 26);
+    ctx.closePath();
+    ctx.fill();
+  }
+  ctx.restore();
+
+  // Animated cheering crowd silhouettes along the arena fence!
+  ctx.save();
+  ctx.fillStyle = '#090D16';
+  for (let i = 0; i < 24; i++) {
+    const cx = 65 + i * 50;
+    const hop = Math.abs(Math.sin(timeSec * (4.5 + (i % 3)) + i)) * 9;
+    // Crowd head + shoulders
+    ctx.beginPath();
+    ctx.arc(cx, GROUND_Y - 26 - hop, 11, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.ellipse(cx, GROUND_Y - 6 - hop * 0.6, 16, 16, 0, Math.PI, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+
+  // Vibrant comic arena concrete floor with bold hazard stripes
+  const floorGrad = ctx.createLinearGradient(0, GROUND_Y - 8, 0, GROUND_Y + 220);
+  floorGrad.addColorStop(0, '#334155');
+  floorGrad.addColorStop(0.16, '#1E293B');
+  floorGrad.addColorStop(1, '#0B1120');
+  ctx.fillStyle = floorGrad;
+  ctx.fillRect(-160, GROUND_Y - 4, ARENA_WIDTH + 320, 230);
+
+  // Glowing golden-teal top arena curb
+  ctx.fillStyle = '#FBBF24';
+  ctx.fillRect(40, GROUND_Y - 3, ARENA_WIDTH - 80, 5);
+  ctx.fillStyle = '#1E293B';
+  for (let hx = 48; hx < ARENA_WIDTH - 60; hx += 48) {
+    ctx.beginPath();
+    ctx.moveTo(hx, GROUND_Y - 3);
+    ctx.lineTo(hx + 16, GROUND_Y - 3);
+    ctx.lineTo(hx + 8, GROUND_Y + 2);
+    ctx.lineTo(hx - 8, GROUND_Y + 2);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  // Painted street lane stripes & center "K24" ring badge
+  ctx.strokeStyle = 'rgba(253, 224, 71, 0.25)';
+  ctx.lineWidth = 4;
+  ctx.setLineDash([36, 28]);
+  ctx.beginPath();
+  ctx.moveTo(80, GROUND_Y + 34);
+  ctx.lineTo(ARENA_WIDTH - 80, GROUND_Y + 34);
   ctx.stroke();
   ctx.setLineDash([]);
+
+  // 3 Jumpable One-Way Platforms ("Chướng ngại vật để nhảy & combo!")
+  for (const plat of ARENA_PLATFORMS) {
+    ctx.save();
+    // Subtle dark steel truss pillars underneath
+    ctx.strokeStyle = 'rgba(15, 23, 42, 0.72)';
+    ctx.lineWidth = 6;
+    ctx.beginPath();
+    ctx.moveTo(plat.x + 22, plat.y + 18);
+    ctx.lineTo(plat.x + 22, GROUND_Y);
+    ctx.moveTo(plat.x + plat.w - 22, plat.y + 18);
+    ctx.lineTo(plat.x + plat.w - 22, GROUND_Y);
+    ctx.stroke();
+
+    // Platform deck body
+    ctx.fillStyle = '#1E293B';
+    ctx.strokeStyle = '#0F172A';
+    ctx.lineWidth = 3.5;
+    drawRoundedRect(ctx, plat.x, plat.y, plat.w, 22, 8);
+    ctx.fill();
+    ctx.stroke();
+
+    // Bright glowing top lip (signals jumpable surface clearly!)
+    const lipColor = plat.y < 360 ? '#F43F5E' : '#38BDF8';
+    ctx.fillStyle = lipColor;
+    drawRoundedRect(ctx, plat.x + 2, plat.y + 1, plat.w - 4, 7, 4);
+    ctx.fill();
+
+    // Platform comic tag
+    if (plat.label) {
+      ctx.fillStyle = '#E2E8F0';
+      ctx.font = '800 11px "Barlow Condensed", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(plat.label, plat.x + plat.w * 0.5, plat.y + 17);
+    }
+    ctx.restore();
+  }
+
+  // 2 Corner Spring Bounce Pads (BOING!)
+  for (const pad of BOUNCE_PADS) {
+    const pulse = Math.sin(timeSec * 8) * 2.5;
+    ctx.save();
+    // Spring coil
+    ctx.strokeStyle = '#CBD5E1';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(pad.x - 16, GROUND_Y);
+    ctx.lineTo(pad.x + 16, GROUND_Y - 7);
+    ctx.lineTo(pad.x - 16, GROUND_Y - 14 - pulse * 0.5);
+    ctx.stroke();
+
+    // Bright bouncy tire cap
+    ctx.fillStyle = '#FBBF24';
+    ctx.strokeStyle = '#0F172A';
+    ctx.lineWidth = 3;
+    drawRoundedRect(ctx, pad.x - pad.radius + 2, GROUND_Y - 20 - pulse, (pad.radius - 2) * 2, 13, 6);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = '#7C2D12';
+    ctx.font = '900 12px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('▲', pad.x, GROUND_Y - 26 - pulse);
+    ctx.restore();
+  }
+
+  // Glowing corner arena boundary pylons
+  [68, ARENA_WIDTH - 68].forEach((px) => {
+    ctx.fillStyle = '#0F172A';
+    ctx.fillRect(px - 6, GROUND_Y - 56, 12, 56);
+    ctx.fillStyle = '#38BDF8';
+    ctx.fillRect(px - 3, GROUND_Y - 50, 6, 16);
+    ctx.fillStyle = 'rgba(56, 189, 248, 0.25)';
+    ctx.beginPath();
+    ctx.arc(px, GROUND_Y - 42, 20, 0, Math.PI * 2);
+    ctx.fill();
+  });
 }
 
 function drawBoschPoloTorso(
@@ -280,7 +443,7 @@ function drawFighterBody(
   }
 ): void {
   const spec = getFighterSpec(fighterId);
-  const scale = spec.heightScale;
+  const scale = spec.heightScale * 1.18;
 
   ctx.save();
   ctx.scale(opts.facing * opts.squashX * scale, opts.squashY * scale);
@@ -406,12 +569,13 @@ function drawFighterBody(
   }
   ctx.rotate(bodyTilt);
 
+  // Hilariously plump/puffy pear-shaped cartoon fighter proportions!
   const isChubby = spec.build === 'chubby';
   const isMuscular = spec.build === 'muscular';
   const isGrandpa = opts.specialForm === 'grandpa';
   const isYoga = opts.specialForm === 'yoga';
-  const torsoW = isChubby ? 50 : isMuscular ? 46 : 36;
-  const torsoH = isChubby ? 48 : 46;
+  const torsoW = isChubby ? 64 : isMuscular ? 58 : 52;
+  const torsoH = isChubby ? 52 : 50;
   const hipY = -44;
 
   // Legs & Shoes
@@ -543,14 +707,19 @@ function drawFighterBody(
     ctx.stroke();
   }
 
-  // Head circle
+  // Plump comic round head with chubby cheeks!
   ctx.fillStyle = '#FAD3B2';
   ctx.strokeStyle = '#1E293B';
-  ctx.lineWidth = 2.5;
+  ctx.lineWidth = 3;
   ctx.beginPath();
-  ctx.ellipse(0, headY, isChubby ? 21 : 18, 19, 0, 0, Math.PI * 2);
+  ctx.ellipse(0, headY, isChubby ? 25 : 22.5, 21.5, 0, 0, Math.PI * 2);
   ctx.fill();
   ctx.stroke();
+  // Chubby protruding cheek puff
+  ctx.fillStyle = '#FAD3B2';
+  ctx.beginPath();
+  ctx.arc(14, headY + 4, 8, 0, Math.PI * 2);
+  ctx.fill();
 
   // Hair (distinct layered silhouettes for all 10 fighters!)
   ctx.save();
@@ -743,31 +912,72 @@ function drawFighterBody(
     ctx.stroke();
   }
 
-  // Grandpa White Beard for Đạt Mít!
+  // HUGE Glossy Pouting Cartoon Lips ("MÔI CHỀ CHỀ" siêu hài hước!)
+  const lipPuff =
+    opts.action === 'attack' || opts.action === 'skill1' || opts.action === 'ult'
+      ? 1.38
+      : opts.action === 'hurt' || opts.action === 'ko'
+        ? 1.25
+        : 1.0 + Math.sin(opts.timeSec * 4.2) * 0.06;
+  const lipX = 16;
+  const lipY = headY + 10;
+  ctx.save();
+  ctx.translate(lipX, lipY);
+  ctx.scale(lipPuff, lipPuff);
+  if (opts.action === 'hurt' || opts.action === 'ko') {
+    ctx.rotate(0.28);
+  } else if (opts.hypnotized) {
+    ctx.rotate(-0.18);
+  }
+
+  // Big plump lower lip sticking waaaay out ("chề ra")!
+  ctx.fillStyle = '#F43F5E';
+  ctx.strokeStyle = '#4C0519';
+  ctx.lineWidth = 2.2;
+  ctx.beginPath();
+  ctx.ellipse(2, 4.5, 11.5, 6.2, 0.14, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  // Plump upper lip!
+  ctx.fillStyle = '#FB7185';
+  ctx.beginPath();
+  ctx.ellipse(1.5, -1.8, 10.2, 4.6, -0.08, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  // Dark lip parting line / comical yelling mouth opening when attacking
+  if (opts.action === 'attack' || opts.action === 'skill1' || opts.action === 'ult') {
+    ctx.fillStyle = '#4C0519';
+    ctx.beginPath();
+    ctx.ellipse(2, 1, 6.5, 3.2, 0, 0, Math.PI * 2);
+    ctx.fill();
+  } else {
+    ctx.strokeStyle = '#4C0519';
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.moveTo(-7, 1);
+    ctx.quadraticCurveTo(2, 2.8, 11, 0.5);
+    ctx.stroke();
+  }
+
+  // Shiny white cartoon lip-gloss highlight!
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.72)';
+  ctx.beginPath();
+  ctx.ellipse(3.5, 5.2, 4.2, 1.5, 0.1, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+
+  // Grandpa White Beard for Đạt Mít (drawn underneath his big lips!)
   if (isGrandpa) {
     ctx.fillStyle = '#F8FAFC';
     ctx.strokeStyle = '#94A3B8';
-    ctx.lineWidth = 1.6;
+    ctx.lineWidth = 1.8;
     ctx.beginPath();
-    ctx.moveTo(-2, headY + 6);
-    ctx.quadraticCurveTo(8, headY + 26, 17, headY + 7);
+    ctx.moveTo(-2, headY + 13);
+    ctx.quadraticCurveTo(10, headY + 33, 21, headY + 14);
     ctx.closePath();
     ctx.fill();
-    ctx.stroke();
-  } else {
-    // Expressive Mouth
-    ctx.strokeStyle = '#7C2D12';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    if (opts.action === 'hurt' || opts.action === 'ko') {
-      ctx.arc(9, headY + 9, 4, 0, Math.PI * 2);
-    } else if (opts.action === 'attack' || opts.action === 'skill1' || opts.action === 'ult') {
-      ctx.fillStyle = '#991B1B';
-      ctx.ellipse(9, headY + 8, 5, 3.8, 0, 0, Math.PI * 2);
-      ctx.fill();
-    } else {
-      ctx.arc(8, headY + 6, 4.5, 0.15, Math.PI * 0.85);
-    }
     ctx.stroke();
   }
 
@@ -1436,7 +1646,7 @@ export function renderMatchFrame(
   ctx.translate(screenCenterX - camWorldX * worldScale, screenGroundY - GROUND_Y * worldScale);
   ctx.scale(worldScale, worldScale);
 
-  drawArenaFloor(ctx);
+  drawArenaFloor(ctx, timeSec);
 
   // Contact drop shadows under fighters
   for (const f of state.fighters) {
@@ -1571,7 +1781,7 @@ export function renderFighterPortrait(
   ctx.fill();
 
   ctx.save();
-  const scale = (height / 155) * 0.92;
+  const scale = (height / 155) * 0.78;
   ctx.translate(width * 0.5, height * 0.87);
   ctx.scale(scale, scale);
   drawFighterBody(ctx, fighterId, {

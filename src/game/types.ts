@@ -251,6 +251,7 @@ export interface MatchState {
   ultBannerSlot: 0 | 1;
   winnerSlot: 0 | 1 | null;
   roundWinnerSlot: 0 | 1 | 'draw' | null;
+  hpMultiplier?: number;
   fighters: [FighterState, FighterState];
   projectiles: ProjectileState[];
   callouts: ComicCallout[];
@@ -271,6 +272,7 @@ export interface RoomPlayerInfo {
 export interface RoomSnapshot {
   code: string;
   status: 'waiting' | 'selecting' | 'playing' | 'finished';
+  hpMultiplier?: number;
   players: [RoomPlayerInfo | null, RoomPlayerInfo | null];
 }
 
@@ -278,6 +280,7 @@ export type ClientMessage =
   | { type: 'create_room'; playerName: string }
   | { type: 'join_room'; code: string; playerName: string }
   | { type: 'select_fighter'; fighterId: FighterId }
+  | { type: 'set_hp_multiplier'; hpMultiplier: number }
   | { type: 'toggle_ready'; ready: boolean }
   | { type: 'input'; input: InputState }
   | { type: 'request_rematch' }

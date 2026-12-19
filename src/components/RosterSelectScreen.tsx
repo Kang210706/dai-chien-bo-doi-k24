@@ -13,6 +13,8 @@ interface RosterSelectScreenProps {
   onRandomize: () => void;
   onStartMatch: () => void;
   onBack: () => void;
+  hpMultiplier: number;
+  onChangeHpMultiplier: (mult: number) => void;
   onlineRoom: RoomSnapshot | null;
   onlineSlot: 0 | 1 | null;
   onToggleReady: () => void;
@@ -28,6 +30,8 @@ export function RosterSelectScreen({
   onRandomize,
   onStartMatch,
   onBack,
+  hpMultiplier,
+  onChangeHpMultiplier,
   onlineRoom,
   onlineSlot,
   onToggleReady,
@@ -239,6 +243,36 @@ export function RosterSelectScreen({
                     <span className="text-[11px] font-mono-tabular text-rose-300">100% Nộ</span>
                   </div>
                   <p className="text-xs text-slate-200 mt-1">{spec.ultimate.description}</p>
+                </div>
+              </div>
+
+              {/* HP / Tankiness Selector ("Độ trâu bò") */}
+              <div className="border-t border-slate-700/70 pt-3">
+                <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-emerald-300 mb-1.5">
+                  <span>Độ Trâu Bò (Thanh Máu)</span>
+                  <span className="font-mono-tabular text-white">x{hpMultiplier} HP</span>
+                </div>
+                <div className="grid grid-cols-5 gap-1.5">
+                  {[
+                    { v: 1, label: 'x1' },
+                    { v: 1.5, label: 'x1.5' },
+                    { v: 2, label: 'x2' },
+                    { v: 3, label: 'x3' },
+                    { v: 5, label: 'x5' },
+                  ].map((opt) => (
+                    <button
+                      key={opt.v}
+                      type="button"
+                      onClick={() => onChangeHpMultiplier(opt.v)}
+                      className={`min-h-[34px] rounded-lg text-xs font-extrabold transition-all cursor-pointer border ${
+                        hpMultiplier === opt.v
+                          ? 'bg-emerald-500 border-emerald-200 text-[#052e16] shadow'
+                          : 'bg-[#09161D] border-slate-700 text-slate-300 hover:border-slate-500'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
                 </div>
               </div>
 

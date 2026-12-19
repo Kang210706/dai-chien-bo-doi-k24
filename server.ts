@@ -34,6 +34,7 @@ interface ConnectedPlayer {
 interface GameRoom {
   code: string;
   status: 'waiting' | 'selecting' | 'playing' | 'finished';
+  hpMultiplier: number;
   players: [ConnectedPlayer | null, ConnectedPlayer | null];
   match: MatchState | null;
   pendingEvents: MatchEvent[];
@@ -80,6 +81,7 @@ function toRoomSnapshot(room: GameRoom): RoomSnapshot {
   return {
     code: room.code,
     status: room.status,
+    hpMultiplier: room.hpMultiplier,
     players: [mapPlayer(room.players[0]), mapPlayer(room.players[1])],
   };
 }
@@ -151,7 +153,7 @@ function startRoomMatch(room: GameRoom): void {
   if (!p0 || !p1) return;
   p0.input = emptyInput();
   p1.input = emptyInput();
-  room.match = createMatchState(p0.fighterId, p1.fighterId);
+  room.match = createMatchState(p0.fighterId, p1.fighterId, room.hpMultiplier);
   room.pendingEvents = [];
   room.rematchVotes.clear();
   room.status = 'playing';
@@ -230,6 +232,7 @@ async function startServer(): Promise<void> {
         const room: GameRoom = {
           code,
           status: 'waiting',
+          hpMultiplier: 1,
           players: [player, null],
           match: null,
           pendingEvents: [],
@@ -294,6 +297,15 @@ async function startServer(): Promise<void> {
           player.ready = false;
           broadcastRoomUpdate(room);
         }
+        return;
+      }
+
+      if (msg.type === 'set_hp_multiplier') {
+        if (room.status === 'playing') return;
+        const allowed = [1, 1.5, 2, 3, 5];
+        const nextMult = allowed.includes(Number(msg.hpMultiplier)) ? Number(msg.hpMultiplier) : 1;
+        room.hpMultiplier = nextMult;
+        broadcastRoomUpdate(room);
         return;
       }
 

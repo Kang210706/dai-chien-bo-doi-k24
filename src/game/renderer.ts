@@ -776,7 +776,29 @@ function drawFighterBody(
   ctx.restore();
 
   // Signature headbands / ribbons / badges per fighter
-  if (fighterId === 'chanh_tho') {
+  if (fighterId === 'bo_khang') {
+    // Classic Vietnamese Nón Lá (conical hat) for Ông Trùm Chăn Bò & Vé Số!
+    ctx.save();
+    ctx.fillStyle = '#FDE68A';
+    ctx.strokeStyle = '#92400E';
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.moveTo(-30, headY - 8);
+    ctx.lineTo(0, headY - 34);
+    ctx.lineTo(30, headY - 8);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.strokeStyle = '#D97706';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(-18, headY - 18);
+    ctx.lineTo(18, headY - 18);
+    ctx.moveTo(-9, headY - 26);
+    ctx.lineTo(9, headY - 26);
+    ctx.stroke();
+    ctx.restore();
+  } else if (fighterId === 'chanh_tho') {
     ctx.fillStyle = '#0284C7';
     ctx.fillRect(-19, headY - 12, 38, 5);
     ctx.fillStyle = '#FFFFFF';
@@ -1082,35 +1104,22 @@ function drawFighterBody(
     ctx.stroke();
     ctx.restore();
   } else if (fighterId === 'bo_khang') {
-    // Swinging Golden Hypnotic Pocket Watch Pendulum for Bố Khang!
-    const swing = Math.sin(opts.timeSec * 7.5) * (opts.action === 'skill1' || opts.action === 'ult' ? 0.65 : 0.28);
+    // Fan of Lucky Lottery Tickets held by Bố Khang!
     ctx.save();
-    ctx.translate(handX + 2, handY);
-    ctx.rotate(swing);
-    // Gold chain
-    ctx.strokeStyle = '#F59E0B';
-    ctx.lineWidth = 2.2;
-    ctx.beginPath();
-    ctx.moveTo(0, 0);
-    ctx.lineTo(0, 26);
-    ctx.stroke();
-    // Pocket watch casing
-    ctx.fillStyle = '#FDE047';
-    ctx.strokeStyle = '#78350F';
-    ctx.lineWidth = 2.2;
-    ctx.beginPath();
-    ctx.arc(0, 32, 10, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-    // Hypnotic swirl inside watch
-    ctx.strokeStyle = '#9333EA';
-    ctx.lineWidth = 1.8;
-    ctx.beginPath();
-    ctx.arc(0, 32, 6, opts.timeSec * 8, opts.timeSec * 8 + Math.PI * 1.4);
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.arc(0, 32, 2.5, -opts.timeSec * 10, -opts.timeSec * 10 + Math.PI * 1.3);
-    ctx.stroke();
+    ctx.translate(handX + 3, handY);
+    [-0.32, 0, 0.32].forEach((ang, idx) => {
+      ctx.save();
+      ctx.rotate(ang);
+      ctx.fillStyle = idx === 1 ? '#FDE047' : '#FEF08A';
+      ctx.strokeStyle = '#B91C1C';
+      ctx.lineWidth = 1.8;
+      drawRoundedRect(ctx, -4, -14, 15, 22, 3);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#DC2626';
+      ctx.fillRect(-1, -10, 9, 4);
+      ctx.restore();
+    });
     ctx.restore();
   } else if (isGrandpa) {
     // Wooden Grandpa Cane for Đạt Mít!
@@ -1331,6 +1340,120 @@ function drawProjectile(ctx: CanvasRenderingContext2D, p: ProjectileState, timeS
       ctx.textBaseline = 'middle';
       ctx.strokeText(p.label ?? '♪', 0, 0);
       ctx.fillText(p.label ?? '♪', 0, 0);
+      break;
+    }
+    case 'cow_charge': {
+      // Hilarious charging spotted cartoon cow!
+      ctx.scale(dir, 1);
+      const gallop = Math.sin(timeSec * 22 + p.id) * 6;
+      const bob = Math.abs(Math.cos(timeSec * 22 + p.id)) * -6;
+      ctx.translate(0, bob);
+
+      // Legs galloping
+      ctx.strokeStyle = '#1E293B';
+      ctx.lineWidth = 6;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(-22, 14);
+      ctx.lineTo(-28 - gallop, 36);
+      ctx.moveTo(-6, 14);
+      ctx.lineTo(-8 + gallop, 36);
+      ctx.moveTo(14, 14);
+      ctx.lineTo(18 - gallop, 36);
+      ctx.moveTo(26, 14);
+      ctx.lineTo(32 + gallop, 36);
+      ctx.stroke();
+
+      // Tail waving
+      ctx.strokeStyle = '#0F172A';
+      ctx.lineWidth = 3.5;
+      ctx.beginPath();
+      ctx.moveTo(-36, -6);
+      ctx.quadraticCurveTo(-52, -18 + gallop, -50, 6);
+      ctx.stroke();
+
+      // Plump cow body
+      ctx.fillStyle = '#FFFFFF';
+      ctx.strokeStyle = '#0F172A';
+      ctx.lineWidth = 3;
+      drawRoundedRect(ctx, -38, -22, 74, 42, 18);
+      ctx.fill();
+      ctx.stroke();
+
+      // Classic black cow spots
+      ctx.fillStyle = '#1E293B';
+      ctx.beginPath();
+      ctx.ellipse(-16, -6, 13, 9, 0.3, 0, Math.PI * 2);
+      ctx.ellipse(8, 2, 11, 8, -0.2, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Cow head charging forward + golden bell!
+      ctx.fillStyle = '#FFFFFF';
+      drawRoundedRect(ctx, 22, -30, 32, 30, 12);
+      ctx.fill();
+      ctx.stroke();
+      // Pink muzzle
+      ctx.fillStyle = '#FDA4AF';
+      drawRoundedRect(ctx, 36, -15, 22, 16, 7);
+      ctx.fill();
+      ctx.stroke();
+      // Nostrils
+      ctx.fillStyle = '#881337';
+      ctx.beginPath();
+      ctx.arc(44, -8, 2.2, 0, Math.PI * 2);
+      ctx.arc(52, -8, 2.2, 0, Math.PI * 2);
+      ctx.fill();
+      // Fierce eyes & horns
+      ctx.fillStyle = '#0F172A';
+      ctx.beginPath();
+      ctx.arc(38, -22, 2.8, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#FDE047';
+      ctx.beginPath();
+      ctx.moveTo(28, -28);
+      ctx.lineTo(24, -44);
+      ctx.lineTo(35, -30);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      // Cow bell
+      ctx.fillStyle = '#F59E0B';
+      ctx.beginPath();
+      ctx.arc(28, 12, 6.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      if (p.label) {
+        ctx.scale(dir, 1);
+        ctx.fillStyle = '#FDE047';
+        ctx.strokeStyle = '#0F172A';
+        ctx.lineWidth = 4;
+        ctx.font = '800 16px "Barlow Condensed", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.strokeText(p.label, 0, -48);
+        ctx.fillText(p.label, 0, -48);
+      }
+      break;
+    }
+    case 'lottery_ticket': {
+      // Spinning colorful Vietnamese lottery ticket!
+      ctx.rotate(timeSec * 14 * dir + p.id);
+      ctx.fillStyle = p.color;
+      ctx.strokeStyle = p.secondaryColor ?? '#DC2626';
+      ctx.lineWidth = 2.6;
+      drawRoundedRect(ctx, -28, -14, 56, 28, 4);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#DC2626';
+      ctx.fillRect(-26, -12, 52, 8);
+      ctx.fillStyle = '#FFFFFF';
+      ctx.font = '800 7.5px "Barlow Condensed", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('VÉ SỐ K24', 0, -5.5);
+      ctx.fillStyle = '#991B1B';
+      ctx.font = '800 11px "JetBrains Mono", monospace';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(p.label ?? '686868', 0, 6);
       break;
     }
     case 'hypno_spiral':
@@ -1747,6 +1870,179 @@ export function renderMatchFrame(
       ctx.restore();
     }
   }
+
+  ctx.restore();
+}
+
+export function renderTitleIntroFrame(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  timeSec: number
+): void {
+  // Rich sunset sky backdrop behind the iconic Thụ Nginh fart-on-tire menu intro!
+  drawStageBackdrop(ctx, width, height, Math.sin(timeSec * 0.4) * 30, timeSec, 0, '#84CC16');
+
+  const isMobile = width < 768;
+  const centerX = isMobile ? width * 0.5 : width * 0.69;
+  const groundY = isMobile ? height * 0.86 : height * 0.82;
+  const sceneScale = isMobile ? Math.min(width / 460, 0.92) : Math.min(width / 1180, height / 640, 1.38);
+
+  ctx.save();
+  ctx.translate(centerX, groundY);
+  ctx.scale(sceneScale, sceneScale);
+
+  // Comic stage spotlight beaming onto the duo
+  const spotGrad = ctx.createRadialGradient(0, -110, 20, 0, -110, 260);
+  spotGrad.addColorStop(0, 'rgba(190, 242, 100, 0.24)');
+  spotGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+  ctx.fillStyle = spotGrad;
+  ctx.beginPath();
+  ctx.arc(0, -110, 260, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Floor stage disc
+  ctx.fillStyle = 'rgba(15, 23, 42, 0.65)';
+  ctx.beginPath();
+  ctx.ellipse(0, 12, 245, 28, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(132, 204, 22, 0.55)';
+  ctx.lineWidth = 4;
+  ctx.stroke();
+
+  // Rhythmic fart cycle: "TỦM! TỦM! TỦM!"
+  const cycle = timeSec % 1.4;
+  const isPuff = cycle < 0.28 || (cycle > 0.45 && cycle < 0.72);
+  const puffPower = isPuff ? Math.sin(((cycle < 0.28 ? cycle : cycle - 0.45) / 0.28) * Math.PI) : 0;
+
+  // 1. Thụ Nginh on the LEFT, facing LEFT (butt aimed right at Tire Face!)
+  const thuX = -105 - puffPower * 8;
+  ctx.save();
+  ctx.translate(thuX, 0);
+  ctx.rotate(isPuff ? 0.16 : 0.08);
+  drawFighterBody(ctx, 'thu_nginh', {
+    facing: -1,
+    action: 'idle',
+    specialForm: 'none',
+    walkCycle: 0,
+    timeSec,
+    hitFlash: false,
+    armor: false,
+    reflect: false,
+    speedBuff: false,
+    confuse: false,
+    hypnotized: false,
+    slow: false,
+    squashX: 1 + puffPower * 0.18,
+    squashY: 1 - puffPower * 0.12,
+    actionProgress: 0,
+  });
+  ctx.restore();
+
+  // 2. Bủ Ngao (Tire Face!) on the RIGHT getting blasted!
+  const tireX = 112 + puffPower * 18;
+  const tireWobble = Math.sin(timeSec * 16) * (0.08 + puffPower * 0.22);
+  ctx.save();
+  ctx.translate(tireX, -62 + Math.sin(timeSec * 8) * 4);
+  ctx.rotate(tireWobble);
+  // Outer thick black rubber tire
+  ctx.fillStyle = '#18181B';
+  ctx.strokeStyle = '#09090B';
+  ctx.lineWidth = 5;
+  ctx.beginPath();
+  ctx.arc(0, 0, 62, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+  // Treads
+  ctx.fillStyle = '#27272A';
+  for (let i = 0; i < 12; i++) {
+    ctx.save();
+    ctx.rotate((i * Math.PI * 2) / 12 + timeSec * 0.6);
+    ctx.fillRect(56, -7, 10, 14);
+    ctx.restore();
+  }
+  // Inner rim face area
+  ctx.fillStyle = '#E2E8F0';
+  ctx.strokeStyle = '#334155';
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.arc(0, 0, 38, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+  // Dizzy spinning X/@ eyes on Tire Face!
+  ctx.strokeStyle = '#1E293B';
+  ctx.lineWidth = 3.5;
+  [-14, 14].forEach((ex) => {
+    ctx.beginPath();
+    ctx.moveTo(ex - 7, -14);
+    ctx.lineTo(ex + 7, 0);
+    ctx.moveTo(ex + 7, -14);
+    ctx.lineTo(ex - 7, 0);
+    ctx.stroke();
+  });
+  // Huge disgusted pouting lips on Tire Face!
+  ctx.fillStyle = '#F43F5E';
+  ctx.strokeStyle = '#4C0519';
+  ctx.lineWidth = 2.6;
+  ctx.beginPath();
+  ctx.ellipse(0, 16, 17, 9, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = 'rgba(255,255,255,0.65)';
+  ctx.beginPath();
+  ctx.ellipse(-4, 19, 6, 2.2, 0, 0, Math.PI * 2);
+  ctx.fill();
+  // Coughing green tint overlay when blasted
+  ctx.fillStyle = `rgba(132, 204, 22, ${0.18 + puffPower * 0.35})`;
+  ctx.beginPath();
+  ctx.arc(0, 0, 40, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+
+  // 3. Animated rhythmic green fart puffs streaming straight into Tire Face!
+  for (let i = 0; i < 6; i++) {
+    const pProgress = ((timeSec * 1.45 + i * 0.166) % 1);
+    const px = -55 + pProgress * 155;
+    const py = -62 + Math.sin(pProgress * 10 + i) * 14 - pProgress * 16;
+    const pr = 14 + pProgress * 32;
+    const alpha = (1 - pProgress) * 0.85;
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = i % 2 === 0 ? '#84CC16' : '#BEF264';
+    ctx.strokeStyle = '#365314';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(px, py, pr, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // 4. Hilarious Comic Onomatopoeia Callouts ("TỦM!", "TỦM!", "ỌE! THÚI!")
+  ctx.save();
+  ctx.textAlign = 'center';
+  const popScale = 1 + puffPower * 0.32;
+  ctx.translate(0, -135 - puffPower * 18);
+  ctx.scale(popScale, popScale);
+  ctx.font = '800 italic 38px "Barlow Condensed", sans-serif';
+  ctx.lineWidth = 8;
+  ctx.strokeStyle = '#090D16';
+  const word = cycle < 0.72 ? 'TỦM! TỦM!' : 'PFFFT~ THÚI!';
+  ctx.strokeText(word, 0, 0);
+  ctx.fillStyle = '#BEF264';
+  ctx.fillText(word, 0, 0);
+  ctx.restore();
+
+  // Tire reaction text
+  ctx.save();
+  ctx.textAlign = 'center';
+  ctx.font = '800 22px "Barlow Condensed", sans-serif';
+  ctx.lineWidth = 6;
+  ctx.strokeStyle = '#090D16';
+  ctx.strokeText('ỌE! THÚI QUÁ!', tireX, -138 + Math.sin(timeSec * 12) * 5);
+  ctx.fillStyle = '#FDE047';
+  ctx.fillText('ỌE! THÚI QUÁ!', tireX, -138 + Math.sin(timeSec * 12) * 5);
+  ctx.restore();
 
   ctx.restore();
 }

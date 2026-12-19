@@ -188,6 +188,20 @@ export class ParticlePool {
         }
         break;
       }
+      case 'skill_cow': {
+        for (let i = 0; i < 12; i++) {
+          this.spawn(ev.x + (Math.random() - 0.5) * 40, ev.y + 10, (Math.random() - 0.5) * 180, -30 - Math.random() * 80, 8 + Math.random() * 6, '#D6D3D1', 0.4, -30, 'smoke');
+        }
+        break;
+      }
+      case 'skill_lottery': {
+        for (let i = 0; i < 14; i++) {
+          const a = Math.random() * Math.PI * 2;
+          const sp = 100 + Math.random() * 210;
+          this.spawn(ev.x, ev.y, Math.cos(a) * sp, Math.sin(a) * sp - 90, 6, i % 2 === 0 ? '#FDE047' : '#EF4444', 0.5, 280, 'spark');
+        }
+        break;
+      }
       case 'skill_hypno': {
         this.spawn(ev.x, ev.y, 0, 0, 56, '#A855F7', 0.4, 0, 'ring');
         this.spawn(ev.x, ev.y, 0, 0, 34, '#FDE047', 0.35, 0, 'ring');

@@ -466,29 +466,26 @@ function startSkill1(state: MatchState, f: FighterState, opp: FighterState): voi
     case 'bo_khang': {
       f.actionDuration = 0.44;
       f.actionTimer = 0.44;
-      f.vx = -f.facing * 60;
-      emitEvent(state, 'skill_hypno', f.x, f.y - 95, f.slot, '#F59E0B', 1.25);
-      addCallout(state, f.x, f.y - 160, 'NHÌN MẮT BỐ ĐI CON~', '#FDE047', 1.15, 1.08);
+      f.vx = f.facing * 90;
+      emitEvent(state, 'skill_cow', f.x, f.y - 60, f.slot, '#D97706', 1.25);
+      addCallout(state, f.x, f.y - 160, 'ÙM BÒÒÒ! RA HÚC!', '#FDE047', 1.05, 1.12);
       spawnProjectile(state, {
         ownerSlot: f.slot,
-        kind: 'hypno_spiral',
-        x: f.x + f.facing * 52,
-        y: f.y - 82,
-        vx: f.facing * 510,
+        kind: 'cow_charge',
+        x: f.x + f.facing * 64,
+        y: GROUND_Y - 46,
+        vx: f.facing * 520,
         vy: 0,
-        radius: 38,
-        damage: 11,
-        knockbackX: f.facing * 80,
-        knockbackY: -60,
-        ttl: 1.55,
-        piercing: false,
+        radius: 44,
+        damage: 15,
+        knockbackX: f.facing * 350,
+        knockbackY: -340,
+        ttl: 1.75,
+        piercing: true,
         dotInterval: 0,
-        label: 'THÔI MIÊN',
-        color: '#A855F7',
-        secondaryColor: '#FDE047',
-        hypnotizeDuration: 1.15,
-        confuseDuration: 1.35,
-        homing: true,
+        label: 'ÙM BÒ!',
+        color: '#D97706',
+        secondaryColor: '#FFFFFF',
       });
       break;
     }
@@ -725,37 +722,34 @@ function startSkill2(state: MatchState, f: FighterState, opp: FighterState): voi
       break;
     }
     case 'bo_khang': {
-      f.actionDuration = 0.4;
-      f.actionTimer = 0.4;
-      f.armorTimer = 0.35;
-      f.vx = -f.facing * 120;
-      const baits = ['+50 HP FREE!', 'QUÀ XỊN 100%!', 'TIN BỐ ĐI!'];
-      const baitLabel = baits[state.tick % baits.length];
-      emitEvent(state, 'skill_bluff_trap', f.x, f.y - 75, f.slot, '#22C55E', 1.15);
-      addCallout(state, f.x, f.y - 155, 'CẦM ĐI CON, THẬT MÀ!', '#FDE68A', 1.05);
-      spawnProjectile(state, {
-        ownerSlot: f.slot,
-        kind: 'fake_gift',
-        x: f.x + f.facing * 88,
-        y: GROUND_Y - 34,
-        vx: f.facing * 165,
-        vy: -170,
-        radius: 42,
-        damage: 16,
-        knockbackX: f.facing * 320,
-        knockbackY: -280,
-        ttl: 4.5,
-        piercing: false,
-        dotInterval: 0,
-        label: baitLabel,
-        color: '#22C55E',
-        secondaryColor: '#FDE047',
-        confuseDuration: 2.2,
-        slowAmount: 1.5,
-        gravity: 780,
-        bounceGround: true,
-        isTrap: true,
-        explodeOnEnd: true,
+      f.actionDuration = 0.42;
+      f.actionTimer = 0.42;
+      f.vx = -f.facing * 90;
+      emitEvent(state, 'skill_lottery', f.x, f.y - 80, f.slot, '#FDE047', 1.2);
+      addCallout(state, f.x, f.y - 160, 'MUA GIÙM 1 TỜ!', '#FDE047', 1.05, 1.08);
+      const numbers = ['686868', '797979', '000001'];
+      numbers.forEach((num, idx) => {
+        spawnProjectile(state, {
+          ownerSlot: f.slot,
+          kind: 'lottery_ticket',
+          x: f.x + f.facing * (48 + idx * 14),
+          y: f.y - 88 - idx * 14,
+          vx: f.facing * (540 + idx * 75),
+          vy: -140 + idx * 95,
+          radius: 26,
+          damage: 6,
+          knockbackX: f.facing * 200,
+          knockbackY: -120,
+          ttl: 1.4,
+          piercing: false,
+          dotInterval: 0,
+          label: num,
+          color: '#FDE047',
+          secondaryColor: '#DC2626',
+          slowAmount: 0.9,
+          confuseDuration: 0.7,
+          gravity: 360,
+        });
       });
       break;
     }
@@ -976,54 +970,54 @@ function startUltimate(state: MatchState, f: FighterState): void {
       break;
     }
     case 'bo_khang': {
-      f.hp = Math.min(f.maxHp, f.hp + 12);
-      emitEvent(state, 'skill_hypno', f.x, f.y - 100, f.slot, '#A855F7', 1.8);
-      emitEvent(state, 'heal', f.x, f.y - 95, f.slot, '#34D399', 1.1);
-      addCallout(state, f.x, f.y - 180, 'NGỦ ĐI... NGHE LỜI BỐ!', '#FDE047', 1.4, 1.25);
-      spawnProjectile(state, {
-        ownerSlot: f.slot,
-        kind: 'hypno_pendulum',
-        x: f.x + f.facing * 95,
-        y: f.y - 84,
-        vx: f.facing * 440,
-        vy: 0,
-        radius: 82,
-        damage: 24,
-        knockbackX: -f.facing * 120,
-        knockbackY: -140,
-        ttl: 1.55,
-        piercing: true,
-        dotInterval: 0,
-        label: 'THAO TÚNG TÂM LÝ!',
-        color: '#9333EA',
-        secondaryColor: '#FDE047',
-        hypnotizeDuration: 1.35,
-        confuseDuration: 2.2,
-      });
-      const promises = ['MAI TĂNG LƯƠNG!', 'ĐẬU 100%!', 'FREE TRÀ SỮA!'];
-      promises.forEach((txt, idx) => {
+      f.hp = Math.min(f.maxHp, f.hp + 10);
+      emitEvent(state, 'skill_cow', f.x, f.y - 70, f.slot, '#F59E0B', 1.8);
+      emitEvent(state, 'skill_lottery', f.x, f.y - 95, f.slot, '#FDE047', 1.6);
+      emitEvent(state, 'heal', f.x, f.y - 95, f.slot, '#34D399', 1.0);
+      addCallout(state, f.x, f.y - 180, 'ĐỘC ĐẮC TOÀN ĐÀN BÒ!', '#FDE047', 1.4, 1.25);
+      // Stampede of 3 cows!
+      for (let i = 0; i < 3; i++) {
         spawnProjectile(state, {
           ownerSlot: f.slot,
-          kind: 'lie_bubble',
-          x: f.x + f.facing * (55 + idx * 18),
-          y: f.y - 115 - idx * 12,
-          vx: f.facing * (350 + idx * 90),
-          vy: -190 - idx * 45,
-          radius: 34,
-          damage: 8,
-          knockbackX: f.facing * 160,
-          knockbackY: -140,
+          kind: 'cow_charge',
+          x: clamp(f.x + f.facing * (60 - i * 82), ARENA_LEFT, ARENA_RIGHT),
+          y: GROUND_Y - 48,
+          vx: f.facing * (540 + i * 50),
+          vy: 0,
+          radius: 46,
+          damage: 11,
+          knockbackX: f.facing * 360,
+          knockbackY: -310,
+          ttl: 2.0,
+          piercing: true,
+          dotInterval: 0,
+          label: i === 0 ? 'BÒ ĐẦU ĐÀN!' : 'ÙM BÒ!',
+          color: '#D97706',
+          secondaryColor: '#FFFFFF',
+        });
+      }
+      // Rain of 5 golden jackpot lottery tickets!
+      for (let i = 0; i < 5; i++) {
+        spawnProjectile(state, {
+          ownerSlot: f.slot,
+          kind: 'lottery_ticket',
+          x: f.x + f.facing * (40 + i * 24),
+          y: f.y - 125 - i * 16,
+          vx: f.facing * (340 + i * 85),
+          vy: -260 - i * 30,
+          radius: 28,
+          damage: 7,
+          knockbackX: f.facing * 240,
+          knockbackY: -180,
           ttl: 1.75,
           piercing: false,
           dotInterval: 0,
-          label: txt,
-          color: '#D97706',
-          secondaryColor: '#FFFFFF',
-          confuseDuration: 1.8,
-          gravity: 540,
-          bounceGround: true,
+          label: 'TRÚNG 2 TỶ!',
+          color: '#FDE047',
+          secondaryColor: '#DC2626',
+          gravity: 560,
         });
-      });
+      }
       break;
     }
     case 'james_jesp': {
@@ -1315,7 +1309,7 @@ function stepFighter(
       }
     }
 
-    // Combo cancel window: normal attack hit can cancel directly into Skill 1, Skill 2, or Ult!
+    // Combo cancel window: normal attack hit OR Skill 1 <-> Skill 2 chain combo!
     if (state.phase === 'fighting' && f.action === 'attack' && f.actionHitApplied) {
       if ((f.ultBufferedTimer ?? 0) > 0 && f.energy >= f.maxEnergy) {
         f.ultBufferedTimer = 0;
@@ -1326,6 +1320,22 @@ function stepFighter(
       } else if ((f.skill2BufferedTimer ?? 0) > 0 && f.cdSkill2 <= 0) {
         f.skill2BufferedTimer = 0;
         startSkill2(state, f, opp);
+      }
+    } else if (state.phase === 'fighting' && progress >= 0.35) {
+      if (f.action === 'skill1' && (f.skill2BufferedTimer ?? 0) > 0 && f.cdSkill2 <= 0) {
+        f.skill2BufferedTimer = 0;
+        f.energy = clamp(f.energy + 6, 0, f.maxEnergy);
+        addCallout(state, f.x, f.y - 178, 'LIÊN HOÀN K→L!', '#FDE047', 0.95, 1.15);
+        startSkill2(state, f, opp);
+      } else if (f.action === 'skill2' && (f.skill1BufferedTimer ?? 0) > 0 && f.cdSkill1 <= 0) {
+        f.skill1BufferedTimer = 0;
+        f.energy = clamp(f.energy + 6, 0, f.maxEnergy);
+        addCallout(state, f.x, f.y - 178, 'LIÊN HOÀN L→K!', '#38BDF8', 0.95, 1.15);
+        startSkill1(state, f, opp);
+      } else if ((f.action === 'skill1' || f.action === 'skill2') && (f.ultBufferedTimer ?? 0) > 0 && f.energy >= f.maxEnergy) {
+        f.ultBufferedTimer = 0;
+        addCallout(state, f.x, f.y - 185, 'COMBO TUYỆT KỸ!', '#FB7185', 1.1, 1.25);
+        startUltimate(state, f);
       }
     }
 
@@ -1710,7 +1720,11 @@ function stepProjectiles(state: MatchState, dt: number): void {
           confuse: p.confuseDuration,
           hypnotize: p.hypnotizeDuration,
           callout:
-            p.kind === 'fake_gift'
+            p.kind === 'cow_charge'
+              ? 'BÒ HÚC BAY!'
+              : p.kind === 'lottery_ticket'
+                ? 'TRƯỢT VÉ SỐ!'
+                : p.kind === 'fake_gift'
               ? 'BỊ LỪA RỒI CON!'
               : p.kind === 'hypno_spiral' || p.kind === 'hypno_pendulum'
                 ? 'DẠ... CON TIN BỐ!'

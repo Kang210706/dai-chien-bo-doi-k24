@@ -144,6 +144,18 @@ class SoundEngine {
         this.playTone(1720, 1980, 0.26, 'sawtooth', 0.11);
         this.playTone(1745, 1960, 0.26, 'sine', 0.1);
         break;
+      case 'skill_cow':
+        // Hilarious synthesized cow "MOOO" horn!
+        this.playTone(190, 235, 0.14, 'sawtooth', 0.16, 0);
+        this.playTone(235, 165, 0.34, 'sawtooth', 0.14, 0.12);
+        this.playNoise(0.2, 500, 0.1, 0.05);
+        break;
+      case 'skill_lottery':
+        // Crisp fluttering ticket snap + bright coin chime!
+        this.playNoise(0.08, 3000, 0.14, 0);
+        this.playTone(880, 1320, 0.1, 'triangle', 0.12, 0.04);
+        this.playTone(1320, 1760, 0.14, 'sine', 0.11, 0.11);
+        break;
       case 'skill_hypno':
         // Dreamy oscillating hypnosis chime
         this.playTone(540, 320, 0.24, 'sine', 0.14, 0);

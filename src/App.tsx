@@ -8,7 +8,7 @@ import { computeBotInput, createBotBrain } from './game/ai.ts';
 import { soundEngine } from './game/audio.ts';
 import { createMatchState, emptyInput, stepMatch } from './game/engine.ts';
 import { ParticlePool } from './game/particles.ts';
-import { preloadStageAssets, renderMatchFrame } from './game/renderer.ts';
+import { preloadStageAssets, renderMatchFrame, renderTitleIntroFrame } from './game/renderer.ts';
 import { FIGHTER_ROSTER, getFighterSpec } from './game/roster.ts';
 import type {
   FighterId,
@@ -577,28 +577,7 @@ export default function App() {
         }
       } else if (currentScreen === 'title') {
         staticRenderedScreen = null;
-        // Living BOSCH TGA sparring stage behind Title screen framed cleanly on the right
-        const demo = demoMatchRef.current;
-        if (demo.phase === 'match_end' || demo.phase === 'round_end') {
-          const idx0 = Math.floor(Math.random() * FIGHTER_ROSTER.length);
-          const idx1 =
-            (idx0 + 1 + Math.floor(Math.random() * (FIGHTER_ROSTER.length - 1))) % FIGHTER_ROSTER.length;
-          const freshDemo = createMatchState(FIGHTER_ROSTER[idx0].id, FIGHTER_ROSTER[idx1].id);
-          freshDemo.phase = 'fighting';
-          demoMatchRef.current = freshDemo;
-        } else {
-          const d0 = computeBotInput(demo, 0, demoBrain0Ref.current, dt);
-          const d1 = computeBotInput(demo, 1, demoBrain1Ref.current, dt);
-          const evs = stepMatch(demo, [d0, d1], dt);
-          for (const ev of evs) {
-            particlesRef.current.burstFromEvent(ev);
-          }
-          particlesRef.current.update(dt);
-        }
-        renderMatchFrame(ctx, width, height, demoMatchRef.current, particlesRef.current, timeSec, {
-          hideCallouts: true,
-          cameraBiasX: width >= 900 ? -160 : 0,
-        });
+        renderTitleIntroFrame(ctx, width, height, timeSec);
       } else if (staticRenderedScreen !== currentScreen) {
         // Draw one clean static backdrop frame when entering paused/gameover/select/lobby
         staticRenderedScreen = currentScreen;

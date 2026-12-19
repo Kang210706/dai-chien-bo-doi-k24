@@ -43,7 +43,8 @@ function buildHudSnapshot(
   ghostHp: [number, number],
   p1Label: string,
   p2Label: string,
-  pingMs: number | null = null
+  pingMs: number | null = null,
+  fps: number | null = null
 ): HudSnapshot {
   const f0 = state.fighters[0];
   const f1 = state.fighters[1];
@@ -81,6 +82,7 @@ function buildHudSnapshot(
     ultBannerText: (state.ultIntroTimer ?? 0) > 0 ? '' : state.ultBannerText,
     ultFlashTimer: state.ultFlashTimer,
     pingMs,
+    fps,
   };
 }
 
@@ -186,10 +188,11 @@ export default function App() {
   const touchLatchRef = useRef<Partial<Record<keyof InputState, number>>>({});
   const lastSentOnlineInputRef = useRef<InputState>(emptyInput());
   const socketRef = useRef<RoomSocketClient | null>(null);
-  const onlineTargetRef = useRef<MatchState | null>(null);
+  const onlineTargetRef = useRef<{ x: number; y: number }[]>([]);
   const entranceTimerRef = useRef<number>(0);
   const entranceFighterRef = useRef<FighterId>('bo_khang');
   const lowQualityRef = useRef<boolean>(false);
+  const fpsRef = useRef<number | null>(null);
 
   const [hud, setHud] = useState<HudSnapshot>(() =>
     buildHudSnapshot(
@@ -373,7 +376,8 @@ export default function App() {
           const prevFighters = matchRef.current.fighters;
           const mySlot = onlineSlotRef.current;
 
-          onlineTargetRef.current = msg.state;
+          // Store true authoritative server coords BEFORE blending so native-Hz rAF glides smoothly toward them!
+          onlineTargetRef.current = msg.state.fighters.map((f) => ({ x: f.x, y: f.y }));
 
           // First frame or phase change: snap cleanly
           if (msg.state.phase !== prevPhase || msg.state.tick <= 2 || prevFighters.length !== msg.state.fighters.length) {
@@ -396,8 +400,8 @@ export default function App() {
                   cur.walkCycle = prev.walkCycle;
                 }
               } else if (driftX < 180 && driftY < 180) {
-                cur.x = prev.x + (cur.x - prev.x) * 0.38;
-                cur.y = prev.y + (cur.y - prev.y) * 0.38;
+                cur.x = prev.x + (cur.x - prev.x) * 0.35;
+                cur.y = prev.y + (cur.y - prev.y) * 0.35;
               }
             }
             matchRef.current = nextState;
@@ -594,7 +598,7 @@ export default function App() {
     };
   }, [flushOnlineInputNow]);
 
-  // Isolated 60Hz Canvas Simulation & Render Loop (mounted ONCE)
+  // Isolated Native-Refresh-Rate Canvas Render Loop (60/90/120/144Hz+ with fixed 60Hz deterministic sim)
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -607,13 +611,14 @@ export default function App() {
     const resize = () => {
       width = window.innerWidth;
       height = window.innerHeight;
-      // Adaptive DPR: crisp 2x on strong desktops, ultra-fast 1.15x on weak/small phones!
+      // Only force low quality on genuinely weak hardware; let modern 90/120Hz phones render crisp!
       const isPhoneSize = Math.min(width, height) < 600 || width < 900;
       const cores = typeof navigator !== 'undefined' ? navigator.hardwareConcurrency || 4 : 4;
-      if (isPhoneSize || cores <= 4) {
+      const mem = typeof navigator !== 'undefined' ? (navigator as Navigator & { deviceMemory?: number }).deviceMemory ?? 4 : 4;
+      if (cores <= 2 || mem <= 2) {
         lowQualityRef.current = true;
       }
-      const dprCap = lowQualityRef.current ? 1.15 : isPhoneSize ? 1.25 : 2;
+      const dprCap = lowQualityRef.current ? 1.15 : isPhoneSize ? 1.75 : 2;
       const dpr = Math.min(window.devicePixelRatio || 1, dprCap);
       canvas.width = Math.round(width * dpr);
       canvas.height = Math.round(height * dpr);
@@ -626,6 +631,9 @@ export default function App() {
 
     const ro = new ResizeObserver(resize);
     ro.observe(document.documentElement);
+    window.addEventListener('resize', resize);
+    window.addEventListener('orientationchange', resize);
+    window.visualViewport?.addEventListener('resize', resize);
 
     // Set demo match straight to fighting for living title backdrop
     demoMatchRef.current.phase = 'fighting';
@@ -641,6 +649,10 @@ export default function App() {
     let prevPhaseForHud = matchRef.current.phase;
     let fpsSampleSum = 0;
     let fpsSampleCount = 0;
+    let fpsWindowTime = 0;
+    let fpsWindowFrames = 0;
+    let prevFighterPos: { x: number; y: number; walkCycle: number }[] = [];
+    let prevProjPos = new Map<number, { x: number; y: number }>();
 
     const loop = (now: number) => {
       const rawDt = (now - lastTime) / 1000;
@@ -649,15 +661,26 @@ export default function App() {
       const timeSec = now / 1000;
       const currentScreen = screenRef.current;
 
-      // Adaptive FPS governor: auto-switches to lean mode if a weak device dips below ~45fps!
-      if (rawDt > 0.001 && rawDt < 0.25 && !lowQualityRef.current) {
+      // Measure real rendered FPS every 0.5s (tracks 60/90/120/144Hz device refresh!)
+      if (rawDt > 0.001 && rawDt < 0.5) {
+        fpsWindowTime += rawDt;
+        fpsWindowFrames += 1;
+        if (fpsWindowTime >= 0.5) {
+          fpsRef.current = Math.round(fpsWindowFrames / fpsWindowTime);
+          fpsWindowTime = 0;
+          fpsWindowFrames = 0;
+        }
+      }
+
+      // Adaptive FPS governor: auto-switches to lean mode ONLY if a device truly dips below ~43fps!
+      if (rawDt > 0.001 && rawDt < 0.15 && !lowQualityRef.current) {
         fpsSampleSum += rawDt;
         fpsSampleCount += 1;
-        if (fpsSampleCount >= 45) {
+        if (fpsSampleCount >= 60) {
           const avgDt = fpsSampleSum / fpsSampleCount;
           fpsSampleSum = 0;
           fpsSampleCount = 0;
-          if (avgDt > 0.022) {
+          if (avgDt > 0.023) {
             lowQualityRef.current = true;
             resize();
           }
@@ -667,6 +690,7 @@ export default function App() {
       if (currentScreen === 'playing') {
         staticRenderedScreen = null;
         const state = matchRef.current;
+        let restoreInterp: (() => void) | null = null;
 
         if (modeRef.current === 'online') {
           const [localInput] = readLocalInputs();
@@ -682,53 +706,70 @@ export default function App() {
             socketRef.current?.send({ type: 'input', input: localInput });
           }
 
-          // Full silky 0ms client-side prediction for local fighter (move + jump + gravity + platforms!)
+          // Full silky 0ms client-side prediction for local fighter + native-Hz glide for opponents & projectiles!
           const mySlot = onlineSlotRef.current;
-          if (mySlot !== null && state.phase === 'fighting' && (state.ultIntroTimer ?? 0) <= 0) {
-            const me = state.fighters[mySlot];
-            if (me && (me.action === 'idle' || me.action === 'walk' || me.action === 'jump')) {
-              const spec = getFighterSpec(me.fighterId);
-              const effInput = me.confuseTimer > 0
-                ? { ...localInput, left: localInput.right, right: localInput.left }
-                : localInput;
-              const moveDir = (effInput.right ? 1 : 0) - (effInput.left ? 1 : 0);
-              const speedMult = (me.speedBuffTimer > 0 ? 1.42 : 1) * (me.slowTimer > 0 ? 0.58 : 1);
-              const targetVx = moveDir !== 0 && !(me.hypnotizeTimer && me.hypnotizeTimer > 0)
-                ? moveDir * spec.moveSpeed * speedMult
-                : 0;
-              me.vx += (targetVx - me.vx) * (1 - Math.exp(-26 * dt));
-              if (Math.abs(me.vx) < 4) me.vx = 0;
+          const targetPositions = onlineTargetRef.current;
+          if (state.phase === 'fighting' && (state.ultIntroTimer ?? 0) <= 0) {
+            const remoteLerp = 1 - Math.exp(-26 * dt);
+            for (let i = 0; i < state.fighters.length; i++) {
+              const f = state.fighters[i];
+              if (i === mySlot) {
+                if (f.action === 'idle' || f.action === 'walk' || f.action === 'jump') {
+                  const spec = getFighterSpec(f.fighterId);
+                  const effInput = f.confuseTimer > 0
+                    ? { ...localInput, left: localInput.right, right: localInput.left }
+                    : localInput;
+                  const moveDir = (effInput.right ? 1 : 0) - (effInput.left ? 1 : 0);
+                  const speedMult = (f.speedBuffTimer > 0 ? 1.42 : 1) * (f.slowTimer > 0 ? 0.58 : 1);
+                  const targetVx = moveDir !== 0 && !(f.hypnotizeTimer && f.hypnotizeTimer > 0)
+                    ? moveDir * spec.moveSpeed * speedMult
+                    : 0;
+                  f.vx += (targetVx - f.vx) * (1 - Math.exp(-26 * dt));
+                  if (Math.abs(f.vx) < 4) f.vx = 0;
 
-              if (effInput.jump && me.grounded) {
-                me.vy = -spec.jumpForce;
-                me.grounded = false;
-                me.action = 'jump';
-              }
+                  if (effInput.jump && f.grounded) {
+                    f.vy = -spec.jumpForce;
+                    f.grounded = false;
+                    f.action = 'jump';
+                  }
 
-              const prevY = me.y;
-              me.x = Math.max(ARENA_LEFT, Math.min(ARENA_RIGHT, me.x + me.vx * dt));
-              if (!me.grounded) {
-                me.vy += GRAVITY * dt;
-                me.y += me.vy * dt;
-                if (me.vy >= 0 && !effInput.block) {
-                  for (const plat of ARENA_PLATFORMS) {
-                    if (me.x >= plat.x - 16 && me.x <= plat.x + plat.w + 16 && prevY <= plat.y + 8 && me.y >= plat.y) {
-                      me.y = plat.y;
-                      me.vy = 0;
-                      me.grounded = true;
-                      break;
+                  const prevY = f.y;
+                  f.x = Math.max(ARENA_LEFT, Math.min(ARENA_RIGHT, f.x + f.vx * dt));
+                  if (!f.grounded) {
+                    f.vy += GRAVITY * dt;
+                    f.y += f.vy * dt;
+                    if (f.vy >= 0 && !effInput.block) {
+                      for (const plat of ARENA_PLATFORMS) {
+                        if (f.x >= plat.x - 16 && f.x <= plat.x + plat.w + 16 && prevY <= plat.y + 8 && f.y >= plat.y) {
+                          f.y = plat.y;
+                          f.vy = 0;
+                          f.grounded = true;
+                          break;
+                        }
+                      }
                     }
+                    if (f.y >= GROUND_Y) {
+                      f.y = GROUND_Y;
+                      f.vy = 0;
+                      f.grounded = true;
+                    }
+                  } else {
+                    f.walkCycle += Math.abs(f.vx * dt) * 0.065;
+                    f.action = Math.abs(f.vx) > 10 ? 'walk' : 'idle';
                   }
                 }
-                if (me.y >= GROUND_Y) {
-                  me.y = GROUND_Y;
-                  me.vy = 0;
-                  me.grounded = true;
-                }
               } else {
-                me.walkCycle += Math.abs(me.vx * dt) * 0.065;
-                me.action = Math.abs(me.vx) > 10 ? 'walk' : 'idle';
+                const tf = targetPositions[i];
+                if (tf && Math.abs(tf.x - f.x) < 180 && Math.abs(tf.y - f.y) < 180) {
+                  f.x += (tf.x - f.x) * remoteLerp;
+                  f.y += (tf.y - f.y) * remoteLerp;
+                  f.walkCycle += Math.abs(f.vx * dt) * 0.05;
+                }
               }
+            }
+            for (const p of state.projectiles) {
+              p.x += p.vx * dt;
+              p.y += p.vy * dt;
             }
           }
 
@@ -740,6 +781,12 @@ export default function App() {
           while (simAccum >= FIXED_DT && steps < 4) {
             simAccum -= FIXED_DT;
             steps += 1;
+            prevFighterPos = state.fighters.map((f) => ({ x: f.x, y: f.y, walkCycle: f.walkCycle }));
+            prevProjPos.clear();
+            for (const p of state.projectiles) {
+              prevProjPos.set(p.id, { x: p.x, y: p.y });
+            }
+
             const [in0, in1Local] = readLocalInputs();
             const diff = aiDifficultyRef.current;
             const stepInputs =
@@ -762,12 +809,54 @@ export default function App() {
               particlesRef.current.burstFromEvent(ev);
               soundEngine.playEvent(ev);
             }
-            particlesRef.current.update(FIXED_DT);
 
             if (state.phase === 'match_end' && prevPhaseForHud !== 'match_end') {
               freezeMatchSummary(state);
               break;
             }
+          }
+
+          // Update particles at native display refresh rate (60/90/120/144Hz)!
+          particlesRef.current.update(dt);
+
+          // Sub-frame linear interpolation eliminates 60Hz stutter on 90/120/144Hz displays
+          if (
+            state.tick > 1 &&
+            prevFighterPos.length === state.fighters.length &&
+            state.phase === 'fighting' &&
+            (state.hitstopTimer ?? 0) <= 0 &&
+            (state.ultIntroTimer ?? 0) <= 0
+          ) {
+            const alpha = Math.max(0, Math.min(1, simAccum / FIXED_DT));
+            const savedF = state.fighters.map((f) => ({ x: f.x, y: f.y, walkCycle: f.walkCycle }));
+            const savedP = state.projectiles.map((p) => ({ x: p.x, y: p.y }));
+            for (let i = 0; i < state.fighters.length; i++) {
+              const pf = prevFighterPos[i];
+              const cf = state.fighters[i];
+              if (Math.abs(cf.x - pf.x) < 180 && Math.abs(cf.y - pf.y) < 180) {
+                cf.x = pf.x + (cf.x - pf.x) * alpha;
+                cf.y = pf.y + (cf.y - pf.y) * alpha;
+                cf.walkCycle = pf.walkCycle + (cf.walkCycle - pf.walkCycle) * alpha;
+              }
+            }
+            for (const p of state.projectiles) {
+              const pp = prevProjPos.get(p.id);
+              if (pp && Math.abs(p.x - pp.x) < 180 && Math.abs(p.y - pp.y) < 180) {
+                p.x = pp.x + (p.x - pp.x) * alpha;
+                p.y = pp.y + (p.y - pp.y) * alpha;
+              }
+            }
+            restoreInterp = () => {
+              for (let i = 0; i < state.fighters.length; i++) {
+                state.fighters[i].x = savedF[i].x;
+                state.fighters[i].y = savedF[i].y;
+                state.fighters[i].walkCycle = savedF[i].walkCycle;
+              }
+              for (let i = 0; i < state.projectiles.length; i++) {
+                state.projectiles[i].x = savedP[i].x;
+                state.projectiles[i].y = savedP[i].y;
+              }
+            };
           }
         }
 
@@ -788,11 +877,15 @@ export default function App() {
           }
         }
 
-        renderMatchFrame(ctx, width, height, state, particlesRef.current, timeSec, {
-          stageTheme: stageThemeRef.current,
-          localSlot: modeRef.current === 'online' ? onlineSlotRef.current : 0,
-          lowQuality: lowQualityRef.current,
-        });
+        try {
+          renderMatchFrame(ctx, width, height, state, particlesRef.current, timeSec, {
+            stageTheme: stageThemeRef.current,
+            localSlot: modeRef.current === 'online' ? onlineSlotRef.current : 0,
+            lowQuality: lowQualityRef.current,
+          });
+        } finally {
+          restoreInterp?.();
+        }
 
         // Smooth per-fighter cinematic entrance transition wiping straight into the arena!
         if (entranceTimerRef.current > 0) {
@@ -801,14 +894,14 @@ export default function App() {
           renderEntranceTransition(ctx, width, height, entranceFighterRef.current, progress, timeSec);
         }
 
-        // Throttled HUD updates (~12Hz on mobile to save CPU for locked 60fps canvas!)
+        // Throttled HUD updates (~12Hz on mobile to save CPU for locked max-Hz canvas!)
         hudSyncAccum += dt;
         const hudInterval = width < 900 ? 0.085 : 0.05;
         if (hudSyncAccum >= hudInterval || state.phase !== prevPhaseForHud) {
           hudSyncAccum = 0;
           prevPhaseForHud = state.phase;
           const [p1Name, p2Name] = getPlayerLabels();
-          setHud(buildHudSnapshot(state, ghostHpRef.current, p1Name, p2Name, modeRef.current === 'online' ? pingMsRef.current : null));
+          setHud(buildHudSnapshot(state, ghostHpRef.current, p1Name, p2Name, modeRef.current === 'online' ? pingMsRef.current : null, fpsRef.current));
         }
       } else if (currentScreen === 'title') {
         staticRenderedScreen = null;
@@ -832,6 +925,9 @@ export default function App() {
     return () => {
       cancelAnimationFrame(rafId);
       ro.disconnect();
+      window.removeEventListener('resize', resize);
+      window.removeEventListener('orientationchange', resize);
+      window.visualViewport?.removeEventListener('resize', resize);
     };
   }, [freezeMatchSummary, getPlayerLabels, readLocalInputs]);
 

@@ -464,7 +464,7 @@ export function RosterSelectScreen({
       </div>
 
       {/* Sticky Mobile Bottom CTA Bar */}
-      <div className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-[#081319]/96 border-t border-slate-700/80 px-3.5 pt-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur-md">
+      <div className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-[#081319]/98 border-t border-slate-700/80 px-3.5 pt-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
         <div className="flex items-center justify-between text-[11px] font-semibold text-slate-300 mb-2">
           <span className="truncate">
             P1: <strong className="text-sky-300">{p1Spec.name}</strong>

@@ -5,10 +5,7 @@ import type { FighterId, FighterState, MatchState, ProjectileState, StageTheme }
 
 let bgImage: HTMLImageElement | null = null;
 let bgLoaded = false;
-let cachedBgCanvas: HTMLCanvasElement | null = null;
-let cachedBgW = 0;
-let cachedBgH = 0;
-let cachedBgTheme: StageTheme = 'sunset';
+const cachedBgMap = new Map<StageTheme, { canvas: HTMLCanvasElement; w: number; h: number }>();
 
 export function preloadStageAssets(): void {
   if (bgImage || typeof Image === 'undefined') return;
@@ -16,8 +13,7 @@ export function preloadStageAssets(): void {
   bgImage.src = '/assets/aistudio/image_c146b0af.png';
   bgImage.onload = () => {
     bgLoaded = true;
-    cachedBgW = 0;
-    cachedBgH = 0;
+    cachedBgMap.clear();
   };
 }
 
@@ -25,11 +21,12 @@ function ensureCachedBackdrop(viewW: number, viewH: number, theme: StageTheme = 
   if (typeof document === 'undefined') return null;
   const padW = Math.ceil(viewW + 140);
   const padH = Math.ceil(viewH);
-  if (cachedBgCanvas && cachedBgW === padW && cachedBgH === padH && cachedBgTheme === theme) {
-    return cachedBgCanvas;
+  const existing = cachedBgMap.get(theme);
+  if (existing && existing.w === padW && existing.h === padH) {
+    return existing.canvas;
   }
 
-  const off = cachedBgCanvas ?? document.createElement('canvas');
+  const off = existing?.canvas ?? document.createElement('canvas');
   off.width = padW;
   off.height = padH;
   const octx = off.getContext('2d');
@@ -197,10 +194,7 @@ function ensureCachedBackdrop(viewW: number, viewH: number, theme: StageTheme = 
   octx.fillStyle = topScrim;
   octx.fillRect(0, 0, padW, padH * 0.24);
 
-  cachedBgCanvas = off;
-  cachedBgW = padW;
-  cachedBgH = padH;
-  cachedBgTheme = theme;
+  cachedBgMap.set(theme, { canvas: off, w: padW, h: padH });
   return off;
 }
 

@@ -69,4 +69,12 @@
     padding-right: max(12px, env(safe-area-inset-right)) !important;
     padding-bottom: max(6px, env(safe-area-inset-bottom)) !important;
   }
+  .mobile-landscape-hide-label {
+    display: none !important;
+  }
+}
+
+.combat-btn {
+  touch-action: none;
+  -webkit-tap-highlight-color: transparent;
 }

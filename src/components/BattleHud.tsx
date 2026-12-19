@@ -1,3 +1,4 @@
+import { useRef, useState } from 'react';
 import {
   ArrowDown,
   ArrowLeft,
@@ -44,6 +45,7 @@ export interface HudSnapshot {
   ultBannerText: string;
   ultFlashTimer: number;
   pingMs?: number | null;
+  fps?: number | null;
 }
 
 interface BattleHudProps {
@@ -83,30 +85,66 @@ export function BattleHud({
   const myCd2 = controlledSlot === 0 ? hud.p1Cd2 : hud.p2Cd2;
   const ultReady = myEnergy >= 100;
 
+  const activePtrsRef = useRef<Partial<Record<keyof InputState, number>>>({});
+  const dpadPtrRef = useRef<number | null>(null);
+  const dpadDirRef = useRef<-1 | 0 | 1>(0);
+  const [dpadDir, setDpadDir] = useState<-1 | 0 | 1>(0);
+
+  const vibrateLight = (ms = 8) => {
+    try {
+      navigator.vibrate?.(ms);
+    } catch {
+      // ignore unsupported devices (e.g. iOS Safari)
+    }
+  };
+
   const p1Pct = Math.max(0, Math.min(100, (hud.p1Hp / hud.p1MaxHp) * 100));
   const p1GhostPct = Math.max(p1Pct, Math.min(100, (hud.p1GhostHp / hud.p1MaxHp) * 100));
   const p2Pct = Math.max(0, Math.min(100, (hud.p2Hp / hud.p2MaxHp) * 100));
   const p2GhostPct = Math.max(p2Pct, Math.min(100, (hud.p2GhostHp / hud.p2MaxHp) * 100));
 
-  const bindTouch = (key: keyof InputState) => ({
+  const releaseBtn = (key: keyof InputState, pointerId?: number) => {
+    if (pointerId !== undefined && activePtrsRef.current[key] !== undefined && activePtrsRef.current[key] !== pointerId) {
+      return;
+    }
+    delete activePtrsRef.current[key];
+    onTouchInputChange(key, false);
+  };
+
+  const bindTouch = (key: keyof InputState, haptic = false) => ({
     onPointerDown: (e: React.PointerEvent<HTMLButtonElement>) => {
       e.preventDefault();
+      activePtrsRef.current[key] = e.pointerId;
       e.currentTarget.setPointerCapture?.(e.pointerId);
+      if (haptic) vibrateLight(key === 'ult' ? 16 : 8);
       onTouchInputChange(key, true);
     },
     onPointerUp: (e: React.PointerEvent<HTMLButtonElement>) => {
       e.preventDefault();
-      onTouchInputChange(key, false);
+      if (e.currentTarget.hasPointerCapture?.(e.pointerId)) {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      }
+      releaseBtn(key, e.pointerId);
     },
-    onPointerCancel: () => onTouchInputChange(key, false),
+    onPointerCancel: (e: React.PointerEvent<HTMLButtonElement>) => releaseBtn(key, e.pointerId),
+    onLostPointerCapture: (e: React.PointerEvent<HTMLButtonElement>) => releaseBtn(key, e.pointerId),
   });
+
+  const setDpadDirection = (next: -1 | 0 | 1) => {
+    if (dpadDirRef.current === next) return;
+    dpadDirRef.current = next;
+    setDpadDir(next);
+    onTouchInputChange('left', next === -1);
+    onTouchInputChange('right', next === 1);
+  };
 
   // Slide-friendly directional touch handler for Left/Right thumb smoothness
   const handleDpadSlide = (e: React.PointerEvent<HTMLDivElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();
     const relX = (e.clientX - rect.left) / rect.width;
-    onTouchInputChange('left', relX < 0.42);
-    onTouchInputChange('right', relX > 0.58);
+    if (relX < 0.44) setDpadDirection(-1);
+    else if (relX > 0.56) setDpadDirection(1);
+    else setDpadDirection(0);
   };
 
   const handleToggleLandscapeFullscreen = async () => {
@@ -286,7 +324,15 @@ export function BattleHud({
         </div>
 
         {/* Top-Right Compact Utility Buttons */}
-        <div className="mt-1.5 flex justify-end gap-1.5 pointer-events-auto">
+        <div className="mt-1.5 flex justify-end items-center gap-1.5 pointer-events-auto">
+          {typeof hud.fps === 'number' && hud.fps > 0 && (
+            <div
+              data-testid="fps-badge"
+              className="h-9 px-2 rounded-md bg-[#0B1922]/85 border border-slate-700/80 text-[10px] font-mono-tabular font-bold flex items-center text-emerald-300"
+            >
+              {hud.fps} FPS
+            </div>
+          )}
           <button
             type="button"
             tabIndex={-1}
@@ -299,7 +345,7 @@ export function BattleHud({
             className="h-9 px-2.5 lg:hidden rounded-md bg-[#0B1922]/95 active:bg-[#1E3A4C] border border-[#3E9E98]/70 text-[#67C7C0] text-[11px] font-bold flex items-center gap-1 cursor-pointer"
           >
             <Maximize2 className="w-3.5 h-3.5" />
-            <span>Xoay ngang</span>
+            <span className="mobile-landscape-hide-label">Xoay ngang</span>
           </button>
 
           <button
@@ -386,14 +432,13 @@ export function BattleHud({
           className="w-full max-w-6xl mx-auto flex items-end justify-between gap-2 pb-1 px-1 pointer-events-auto touch-none select-none mobile-landscape-pad"
         >
           {/* Left Slide-Capable Directional Pad */}
-          <div className="flex flex-col items-center gap-1.5 shrink-0">
-            <div className="flex items-center gap-1.5">
+          <div className="flex flex-col items-center gap-2 shrink-0">
+            <div className="flex items-center gap-2">
               <button
                 type="button"
                 aria-label="Nhảy"
                 {...bindTouch('jump')}
-                style={{ touchAction: 'none' }}
-                className="w-14 h-11 sm:w-16 sm:h-13 rounded-2xl bg-[#071117]/40 active:bg-[#3E9E98]/85 border-2 border-white/75 text-white flex items-center justify-center"
+                className="combat-btn w-15 h-12 sm:w-17 sm:h-13 rounded-2xl bg-[#071117]/45 active:bg-[#3E9E98]/90 active:brightness-125 border-2 border-white/75 text-white flex items-center justify-center"
               >
                 <ArrowUp className="w-6 h-6" />
               </button>
@@ -401,23 +446,22 @@ export function BattleHud({
                 type="button"
                 aria-label="Đỡ đòn"
                 {...bindTouch('block')}
-                style={{ touchAction: 'none' }}
-                className="w-12 h-11 sm:w-14 sm:h-13 rounded-2xl bg-[#071117]/40 active:bg-sky-500/85 border-2 border-sky-300/85 text-sky-100 flex items-center justify-center"
+                className="combat-btn w-13 h-12 sm:w-15 sm:h-13 rounded-2xl bg-[#071117]/45 active:bg-sky-500/90 active:brightness-125 border-2 border-sky-300/85 text-sky-100 flex items-center justify-center"
               >
                 <Shield className="w-5 h-5" />
               </button>
             </div>
 
             <div
-              style={{ touchAction: 'none' }}
-              className="flex items-center gap-2 p-1 rounded-full bg-[#071117]/28 border border-white/35"
+              className="combat-btn flex items-center gap-2 p-1 rounded-full bg-[#071117]/32 border border-white/40"
               onPointerDown={(e) => {
                 e.preventDefault();
+                dpadPtrRef.current = e.pointerId;
                 e.currentTarget.setPointerCapture?.(e.pointerId);
                 handleDpadSlide(e);
               }}
               onPointerMove={(e) => {
-                if (e.buttons > 0 || e.pointerType === 'touch') {
+                if (dpadPtrRef.current === e.pointerId) {
                   handleDpadSlide(e);
                 }
               }}
@@ -425,32 +469,53 @@ export function BattleHud({
                 if (e.currentTarget.hasPointerCapture?.(e.pointerId)) {
                   e.currentTarget.releasePointerCapture(e.pointerId);
                 }
-                onTouchInputChange('left', false);
-                onTouchInputChange('right', false);
+                if (dpadPtrRef.current === e.pointerId) {
+                  dpadPtrRef.current = null;
+                  setDpadDirection(0);
+                }
               }}
-              onPointerCancel={() => {
-                onTouchInputChange('left', false);
-                onTouchInputChange('right', false);
+              onPointerCancel={(e) => {
+                if (dpadPtrRef.current === e.pointerId) {
+                  dpadPtrRef.current = null;
+                  setDpadDirection(0);
+                }
+              }}
+              onLostPointerCapture={(e) => {
+                if (dpadPtrRef.current === e.pointerId) {
+                  dpadPtrRef.current = null;
+                  setDpadDirection(0);
+                }
               }}
             >
-              <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-[#071117]/42 border-2 border-white/80 text-white flex items-center justify-center">
+              <div
+                className={`w-15 h-15 sm:w-16 sm:h-16 rounded-full border-2 text-white flex items-center justify-center ${
+                  dpadDir === -1
+                    ? 'bg-[#3E9E98]/85 border-cyan-200'
+                    : 'bg-[#071117]/45 border-white/80'
+                }`}
+              >
                 <ArrowLeft className="w-7 h-7" />
               </div>
-              <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-[#071117]/42 border-2 border-white/80 text-white flex items-center justify-center">
+              <div
+                className={`w-15 h-15 sm:w-16 sm:h-16 rounded-full border-2 text-white flex items-center justify-center ${
+                  dpadDir === 1
+                    ? 'bg-[#3E9E98]/85 border-cyan-200'
+                    : 'bg-[#071117]/45 border-white/80'
+                }`}
+              >
                 <ArrowRight className="w-7 h-7" />
               </div>
             </div>
           </div>
 
           {/* Right Sleek Pro Action Buttons */}
-          <div className="flex flex-col items-end gap-1.5 shrink-0">
-            <div className="flex items-center gap-1.5">
+          <div className="flex flex-col items-end gap-2 shrink-0">
+            <div className="flex items-center gap-2">
               <button
                 type="button"
                 aria-label="Lướt né đòn"
-                {...bindTouch('dash')}
-                style={{ touchAction: 'none' }}
-                className="h-9 sm:h-11 px-3 rounded-full bg-[#071117]/42 active:bg-slate-500/85 border-2 border-white/75 text-white text-[11px] sm:text-xs font-extrabold flex items-center gap-1"
+                {...bindTouch('dash', true)}
+                className="combat-btn h-10 sm:h-11 px-3.5 rounded-full bg-[#071117]/45 active:bg-slate-400/90 active:brightness-125 border-2 border-white/75 text-white text-[11px] sm:text-xs font-extrabold flex items-center gap-1"
               >
                 <Wind className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                 <span>Lướt</span>
@@ -458,12 +523,11 @@ export function BattleHud({
               <button
                 type="button"
                 aria-label={`Tuyệt kỹ ${mySpec.ultimate.shortName}`}
-                {...bindTouch('ult')}
-                style={{ touchAction: 'none' }}
-                className={`h-9 sm:h-11 px-3 rounded-full border-2 text-[11px] sm:text-xs font-extrabold flex items-center gap-1 whitespace-nowrap ${
+                {...bindTouch('ult', true)}
+                className={`combat-btn h-10 sm:h-11 px-3.5 rounded-full border-2 text-[11px] sm:text-xs font-extrabold flex items-center gap-1 whitespace-nowrap active:brightness-125 ${
                   ultReady
-                    ? 'bg-[#E11D48]/85 border-amber-300 text-white'
-                    : 'bg-[#071117]/42 border-white/45 text-slate-100'
+                    ? 'bg-[#E11D48]/90 border-amber-300 text-white'
+                    : 'bg-[#071117]/45 border-white/45 text-slate-100'
                 }`}
               >
                 <Zap className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
@@ -471,16 +535,15 @@ export function BattleHud({
               </button>
             </div>
 
-            <div className="flex items-center gap-1.5">
+            <div className="flex items-center gap-2">
               <button
                 type="button"
                 aria-label={`Chiêu 1 ${mySpec.skill1.shortName}`}
-                {...bindTouch('skill1')}
-                style={{ touchAction: 'none' }}
-                className={`w-13 h-13 sm:w-15 sm:h-15 rounded-full border-2 text-white flex flex-col items-center justify-center leading-tight ${
+                {...bindTouch('skill1', true)}
+                className={`combat-btn w-13 h-13 sm:w-15 sm:h-15 rounded-full border-2 text-white flex flex-col items-center justify-center leading-tight active:brightness-125 ${
                   myCd1 > 0
                     ? 'bg-[#071117]/50 border-amber-400/50 text-amber-200'
-                    : 'bg-amber-500/55 active:bg-amber-400/90 border-amber-200'
+                    : 'bg-amber-500/60 active:bg-amber-400/95 border-amber-200'
                 }`}
               >
                 <span className="text-[10px] sm:text-[11px] font-extrabold truncate max-w-[48px]">
@@ -492,12 +555,11 @@ export function BattleHud({
               <button
                 type="button"
                 aria-label={`Chiêu 2 ${mySpec.skill2.shortName}`}
-                {...bindTouch('skill2')}
-                style={{ touchAction: 'none' }}
-                className={`w-13 h-13 sm:w-15 sm:h-15 rounded-full border-2 text-white flex flex-col items-center justify-center leading-tight ${
+                {...bindTouch('skill2', true)}
+                className={`combat-btn w-13 h-13 sm:w-15 sm:h-15 rounded-full border-2 text-white flex flex-col items-center justify-center leading-tight active:brightness-125 ${
                   myCd2 > 0
                     ? 'bg-[#071117]/50 border-teal-400/50 text-teal-200'
-                    : 'bg-teal-500/55 active:bg-teal-400/90 border-teal-200'
+                    : 'bg-teal-500/60 active:bg-teal-400/95 border-teal-200'
                 }`}
               >
                 <span className="text-[10px] sm:text-[11px] font-extrabold truncate max-w-[48px]">
@@ -509,9 +571,8 @@ export function BattleHud({
               <button
                 type="button"
                 aria-label="Đánh thường"
-                {...bindTouch('attack')}
-                style={{ touchAction: 'none' }}
-                className="w-15 h-15 sm:w-17 sm:h-17 rounded-full bg-[#E11D48]/60 active:bg-rose-400/95 border-2 border-rose-200 text-white font-display text-lg sm:text-xl font-extrabold flex items-center justify-center"
+                {...bindTouch('attack', true)}
+                className="combat-btn w-16 h-16 sm:w-18 sm:h-18 rounded-full bg-[#E11D48]/65 active:bg-rose-400/95 active:brightness-125 border-2 border-rose-200 text-white font-display text-lg sm:text-xl font-extrabold flex items-center justify-center"
               >
                 ĐÁNH
               </button>

@@ -1901,6 +1901,122 @@ function drawProjectile(ctx: CanvasRenderingContext2D, p: ProjectileState, timeS
   ctx.restore();
 }
 
+let smoothCamX: number | null = null;
+let smoothCamScale: number | null = null;
+let lastRenderTimeSec = 0;
+
+function drawUltCutIn(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  state: MatchState,
+  timeSec: number
+): void {
+  const timer = state.ultIntroTimer ?? 0;
+  const max = Math.max(0.01, state.ultIntroMax ?? 0.72);
+  const slot = state.ultIntroSlot ?? 0;
+  const caster = state.fighters[slot] ?? state.fighters[0];
+  if (!caster) return;
+
+  const spec = getFighterSpec(caster.fighterId);
+  const progress = 1 - timer / max; // 0 -> 1
+  const slideIn = progress < 0.2 ? Math.sin((progress / 0.2) * Math.PI * 0.5) : progress > 0.85 ? (1 - progress) / 0.15 : 1;
+  const bandH = Math.min(220, height * 0.36) * Math.max(0.08, slideIn);
+  const bandY = height * 0.44;
+  const facing = slot % 2 === 0 ? 1 : -1;
+
+  ctx.save();
+  // Darkened dramatic super-freeze backdrop
+  ctx.fillStyle = `rgba(6, 10, 20, ${0.72 * slideIn})`;
+  ctx.fillRect(0, 0, width, height);
+
+  // Diagonal comic slash cut-in band
+  ctx.translate(width * 0.5, bandY);
+  ctx.rotate(-0.075 * facing);
+
+  // Glowing outer rim borders
+  ctx.fillStyle = '#FDE047';
+  ctx.fillRect(-width * 0.75, -bandH * 0.5 - 8, width * 1.5, bandH + 16);
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(-width * 0.75, -bandH * 0.5, width * 1.5, bandH);
+  ctx.clip();
+
+  // Saturated fighter gradient
+  const grad = ctx.createLinearGradient(-width * 0.5, 0, width * 0.5, 0);
+  grad.addColorStop(0, '#090D16');
+  grad.addColorStop(0.5, spec.accentColor);
+  grad.addColorStop(1, '#090D16');
+  ctx.fillStyle = grad;
+  ctx.fillRect(-width * 0.75, -bandH * 0.5, width * 1.5, bandH);
+
+  // Roaring anime horizontal speed lines inside the slash panel
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.36)';
+  for (let i = 0; i < 16; i++) {
+    const ly = -bandH * 0.48 + (i / 16) * bandH * 0.96;
+    const lx = ((i * 211 + timeSec * 1900 * facing) % (width * 1.4)) - width * 0.7;
+    ctx.lineWidth = 2 + (i % 3) * 2;
+    ctx.beginPath();
+    ctx.moveTo(lx, ly);
+    ctx.lineTo(lx + 180 * facing, ly);
+    ctx.stroke();
+  }
+
+  // Giant zoomed-in fighter close-up portrait inside cut-in!
+  const charX = -width * 0.24 * facing + (1 - slideIn) * -140 * facing;
+  ctx.save();
+  const portScale = Math.min(2.6, Math.max(1.5, bandH / 78));
+  ctx.translate(charX, bandH * 0.85);
+  ctx.scale(portScale, portScale);
+  drawFighterBody(ctx, caster.fighterId, {
+    facing,
+    action: 'ult',
+    specialForm: caster.specialForm,
+    walkCycle: 0,
+    timeSec,
+    hitFlash: false,
+    armor: false,
+    reflect: false,
+    speedBuff: false,
+    confuse: false,
+    hypnotized: false,
+    slow: false,
+    squashX: 1.05,
+    squashY: 0.96,
+    actionProgress: 0.5,
+  });
+  ctx.restore();
+
+  // Screaming Ultimate Title & Fighter Name!
+  const textX = width * 0.1 * facing;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  const pop = 1 + Math.max(0, 0.22 - progress) * 1.5;
+  ctx.save();
+  ctx.translate(textX, 0);
+  ctx.scale(pop, pop);
+
+  ctx.font = `800 italic ${Math.round(Math.min(28, bandH * 0.18))}px "Barlow Condensed", sans-serif`;
+  ctx.fillStyle = '#FDE047';
+  ctx.strokeStyle = '#071117';
+  ctx.lineWidth = 5;
+  const subTxt = `${spec.name.toUpperCase()} · TUYỆT KỸ!`;
+  ctx.strokeText(subTxt, 0, -bandH * 0.22);
+  ctx.fillText(subTxt, 0, -bandH * 0.22);
+
+  ctx.font = `900 italic ${Math.round(Math.min(54, bandH * 0.34))}px "Barlow Condensed", sans-serif`;
+  ctx.fillStyle = '#FFFFFF';
+  ctx.lineWidth = 8;
+  const mainTxt = spec.ultimate.name.toUpperCase();
+  ctx.strokeText(mainTxt, 0, bandH * 0.1);
+  ctx.fillText(mainTxt, 0, bandH * 0.1);
+  ctx.restore();
+
+  ctx.restore();
+  ctx.restore();
+}
+
 export function renderMatchFrame(
   ctx: CanvasRenderingContext2D,
   width: number,
@@ -1908,9 +2024,12 @@ export function renderMatchFrame(
   state: MatchState,
   particles: ParticlePool,
   timeSec: number,
-  renderOpts?: { hideCallouts?: boolean; cameraBiasX?: number; stageTheme?: StageTheme }
+  renderOpts?: { hideCallouts?: boolean; cameraBiasX?: number; stageTheme?: StageTheme; localSlot?: number | null }
 ): void {
   preloadStageAssets();
+
+  const frameDt = Math.min(0.05, Math.max(0.001, timeSec - lastRenderTimeSec));
+  lastRenderTimeSec = timeSec;
 
   // Compute camera center & spread across ALL living fighters (supports 1v1 and 2v2 cleanly!)
   const living = state.fighters.filter((f) => f.action !== 'ko');
@@ -1927,23 +2046,32 @@ export function renderMatchFrame(
   const dynamicZoom = Math.max(0.75, Math.min(1.18, 1.24 - separation / 2200));
   const neededWidth = Math.max(isPortrait ? 560 : 760, separation + 280);
   const fitAllScale = width / neededWidth;
-  const worldScale = isPortrait
+  const targetScale = isPortrait
     ? Math.max(0.22, Math.min(1.05, fitAllScale))
     : isShortLandscape
       ? Math.max(0.28, Math.min(1.08, Math.min(fitAllScale, height / 490)))
       : Math.max(0.32, Math.min(baseScale * dynamicZoom, fitAllScale));
 
+  const halfViewWorld = (width / targetScale) * 0.5;
+  const minCam = Math.min(midX, Math.max(0, halfViewWorld - 40));
+  const maxCam = Math.max(midX, Math.min(ARENA_WIDTH, ARENA_WIDTH - halfViewWorld + 40));
+  const targetCamX = Math.max(minCam, Math.min(maxCam, midX)) + (renderOpts?.cameraBiasX ?? 0);
+
+  // Smooth exponential camera damping (eliminates micro-jitter during movement!)
+  if (smoothCamX === null || smoothCamScale === null || Math.abs(targetCamX - smoothCamX) > 420) {
+    smoothCamX = targetCamX;
+    smoothCamScale = targetScale;
+  } else {
+    const camLerp = 1 - Math.exp(-12 * frameDt);
+    smoothCamX += (targetCamX - smoothCamX) * camLerp;
+    smoothCamScale += (targetScale - smoothCamScale) * camLerp;
+  }
+  const camWorldX = smoothCamX;
+  const worldScale = smoothCamScale;
+
   const shakeMag = state.shakeTrauma * state.shakeTrauma * 14;
   const shakeX = Math.sin(timeSec * 68) * shakeMag;
   const shakeY = Math.cos(timeSec * 57) * shakeMag * 0.7;
-
-  // Never clamp camWorldX tighter than the actual viewport edge around the fighters!
-  const halfViewWorld = (width / worldScale) * 0.5;
-  const minCam = Math.min(midX, Math.max(0, halfViewWorld - 40));
-  const maxCam = Math.max(midX, Math.min(ARENA_WIDTH, ARENA_WIDTH - halfViewWorld + 40));
-  const camWorldX =
-    Math.max(minCam, Math.min(maxCam, midX)) +
-    (renderOpts?.cameraBiasX ?? 0);
   const camOffsetX = camWorldX - ARENA_WIDTH * 0.5;
 
   drawStageBackdrop(
@@ -1965,12 +2093,32 @@ export function renderMatchFrame(
 
   drawArenaFloor(ctx, timeSec);
 
-  // Ground Team Ring + Contact Drop Shadow under each fighter (instant visual clarity!)
+  // Ground Team Ring + Local Player Hero Spotlight Beacon!
+  const localSlot = renderOpts?.localSlot ?? null;
   for (const f of state.fighters) {
+    const isMe = localSlot !== null && f.slot === localSlot;
     const fTeam = f.team ?? (f.slot % 2 === 0 ? 0 : 1);
     const tColor = fTeam === 0 ? '#38BDF8' : '#FB7185';
     const heightAboveGround = Math.max(0, GROUND_Y - f.y);
     const shadowScale = Math.max(0.35, 1 - heightAboveGround / 380);
+
+    // Subtle vertical golden spotlight beam behind the player's own controlled fighter
+    if (isMe && !renderOpts?.hideCallouts) {
+      ctx.save();
+      const beam = ctx.createLinearGradient(0, f.y - 210, 0, f.y + 8);
+      beam.addColorStop(0, 'rgba(253, 224, 71, 0)');
+      beam.addColorStop(1, 'rgba(253, 224, 71, 0.24)');
+      ctx.fillStyle = beam;
+      ctx.beginPath();
+      ctx.moveTo(f.x - 24, f.y - 210);
+      ctx.lineTo(f.x + 24, f.y - 210);
+      ctx.lineTo(f.x + 56, f.y + 8);
+      ctx.lineTo(f.x - 56, f.y + 8);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+
     ctx.fillStyle = 'rgba(0, 0, 0, 0.42)';
     ctx.beginPath();
     ctx.ellipse(f.x, GROUND_Y + 4, 38 * shadowScale, 10 * shadowScale, 0, 0, Math.PI * 2);
@@ -1981,6 +2129,17 @@ export function renderMatchFrame(
     ctx.beginPath();
     ctx.ellipse(f.x, GROUND_Y + 4, 42 * shadowScale, 12 * shadowScale, 0, 0, Math.PI * 2);
     ctx.stroke();
+
+    // Pulsing golden outer beacon ring for local player
+    if (isMe) {
+      const pulse = 1 + Math.sin(timeSec * 6.5) * 0.1;
+      ctx.strokeStyle = '#FDE047';
+      ctx.lineWidth = 3.5;
+      ctx.globalAlpha = 0.92 * shadowScale;
+      ctx.beginPath();
+      ctx.ellipse(f.x, GROUND_Y + 4, 52 * shadowScale * pulse, 15 * shadowScale * pulse, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    }
     ctx.globalAlpha = 1;
   }
 
@@ -2035,21 +2194,29 @@ export function renderMatchFrame(
     ctx.restore();
 
     if (!renderOpts?.hideCallouts) {
-      // Crisp Team-colored P1 / P2 / P3 / P4 badge above fighter
+      // Highlight local controlled character with bold gold "▼ BẠN" badge!
+      const isMe = localSlot !== null && f.slot === localSlot;
       const fTeam = f.team ?? (f.slot % 2 === 0 ? 0 : 1);
-      const tColor = fTeam === 0 ? '#0EA5E9' : '#F43F5E';
-      const tagY = f.y - 166 * getFighterSpec(f.fighterId).heightScale;
+      const tColor = isMe ? '#FDE047' : fTeam === 0 ? '#0EA5E9' : '#F43F5E';
+      const bob = isMe ? Math.sin(timeSec * 7) * 3 : 0;
+      const tagY = f.y - 168 * getFighterSpec(f.fighterId).heightScale + bob;
+      const label = isMe ? 'BẠN' : `P${f.slot + 1}`;
+      const pillW = isMe ? 42 : 32;
       ctx.save();
       ctx.fillStyle = tColor;
-      drawRoundedRect(ctx, f.x - 16, tagY - 16, 32, 16, 6);
+      drawRoundedRect(ctx, f.x - pillW * 0.5, tagY - 17, pillW, 17, 6);
       ctx.fill();
-      ctx.fillStyle = '#FFFFFF';
-      ctx.font = '800 11px "JetBrains Mono", monospace';
+      ctx.strokeStyle = '#071117';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.fillStyle = isMe ? '#071117' : '#FFFFFF';
+      ctx.font = '900 11px "JetBrains Mono", monospace';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(`P${f.slot + 1}`, f.x, tagY - 8);
+      ctx.fillText(label, f.x, tagY - 8.5);
+      ctx.fillStyle = tColor;
       ctx.beginPath();
-      ctx.moveTo(f.x, tagY + 6);
+      ctx.moveTo(f.x, tagY + 7);
       ctx.lineTo(f.x - 6, tagY);
       ctx.lineTo(f.x + 6, tagY);
       ctx.closePath();
@@ -2091,6 +2258,11 @@ export function renderMatchFrame(
   }
 
   ctx.restore();
+
+  // Render full-screen Anime Ultimate Cut-In Intro OVER the arena during Super Freeze!
+  if ((state.ultIntroTimer ?? 0) > 0 && !renderOpts?.hideCallouts) {
+    drawUltCutIn(ctx, width, height, state, timeSec);
+  }
 }
 
 export function renderTitleIntroFrame(

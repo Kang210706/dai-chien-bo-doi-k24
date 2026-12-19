@@ -3,6 +3,19 @@ import { FIGHTER_ROSTER, getFighterSpec } from '../game/roster.ts';
 import type { AiDifficulty, FighterId, GameMode, RoomSnapshot, StageTheme } from '../game/types.ts';
 import { FighterPortraitCanvas } from './FighterPortraitCanvas.tsx';
 
+const ROLE_LABELS: Record<FighterId, string> = {
+  chi_nho: 'Cận Chiến · Phá Đỡ',
+  thu_nginh: 'Độc Tốc · Kiểm Soát',
+  chanh_tho: 'Tốc Độ · Đột Kích',
+  bo_khang: 'Chăn Bò · Vé Số',
+  james_jesp: 'Khống Chế · Phá Giáp',
+  bu_ngao: 'Đỡ Đòn · Húc Điên',
+  dat_mit: 'Hồi Máu · Chăm Cháu',
+  than_lan: 'Bom Nổ · Đặt Mìn',
+  o_chan: 'Triệu Hồi · Truy Đuổi',
+  lay: 'Phản Đòn · Bất Tử',
+};
+
 interface RosterSelectScreenProps {
   mode: GameMode;
   p1Id: FighterId;
@@ -208,13 +221,47 @@ export function RosterSelectScreen({
               </div>
             </div>
 
-            {/* Right: Detailed Fighter Preview & Skill Breakdown */}
+            {/* Right: Dramatic Arcade VS Duel Showcase & Skill Breakdown */}
             <div className="lg:col-span-5 rounded-2xl bg-[#0E1E26] border border-[#3E9E98]/45 p-4 sm:p-5 flex flex-col gap-3.5 shadow-xl">
+              {/* Live VS Face-Off Banner (both fighters animated & facing each other!) */}
+              <div className="relative rounded-xl bg-gradient-to-r from-sky-950/90 via-[#0B161B] to-rose-950/90 border border-slate-700/80 p-2 flex items-center justify-between overflow-hidden">
+                <div className="flex items-center gap-2 min-w-0">
+                  <div className="w-12 h-12 rounded-lg overflow-hidden border-2 border-sky-400 bg-[#09141A] shrink-0">
+                    <FighterPortraitCanvas fighterId={p1Id} width={80} height={80} animated />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-[9px] font-extrabold uppercase tracking-wider text-sky-300">P1</div>
+                    <div className="font-display text-lg font-extrabold text-white truncate leading-none">{p1Spec.name}</div>
+                  </div>
+                </div>
+                <div className="font-display text-2xl font-black italic text-amber-400 px-2 shrink-0">VS</div>
+                <div className="flex items-center gap-2 min-w-0 flex-row-reverse text-right">
+                  <div className="w-12 h-12 rounded-lg overflow-hidden border-2 border-rose-400 bg-[#09141A] shrink-0 scale-x-[-1]">
+                    <FighterPortraitCanvas fighterId={p2Id} width={80} height={80} animated />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-[9px] font-extrabold uppercase tracking-wider text-rose-300">{mode === 'ai' ? 'AI' : 'P2'}</div>
+                    <div className="font-display text-lg font-extrabold text-white truncate leading-none">{p2Spec.name}</div>
+                  </div>
+                </div>
+              </div>
+
               <div className="flex items-center gap-3.5">
-                <div className="w-24 h-24 sm:w-32 sm:h-32 rounded-xl overflow-hidden border border-slate-600/80 bg-[#09141A] shrink-0">
+                <div
+                  className="w-24 h-24 sm:w-32 sm:h-32 rounded-xl overflow-hidden border-2 bg-[#09141A] shrink-0 shadow-lg"
+                  style={{ borderColor: spec.accentColor }}
+                >
                   <FighterPortraitCanvas fighterId={spec.id} width={160} height={160} animated />
                 </div>
                 <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-1.5 mb-0.5">
+                    <span
+                      className="px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider text-[#071117]"
+                      style={{ backgroundColor: spec.accentColor }}
+                    >
+                      {ROLE_LABELS[spec.id]}
+                    </span>
+                  </div>
                   <div className="text-[11px] font-bold uppercase tracking-wider text-[#67C7C0]">
                     {spec.nickname}
                   </div>

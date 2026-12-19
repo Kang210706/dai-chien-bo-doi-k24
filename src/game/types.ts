@@ -260,7 +260,11 @@ export interface MatchState {
   ultFlashTimer: number;
   ultFlashColor: string;
   ultBannerText: string;
-  ultBannerSlot: 0 | 1;
+  ultBannerSlot: number;
+  ultIntroTimer?: number;
+  ultIntroMax?: number;
+  ultIntroSlot?: number;
+  ultPendingSlot?: number | null;
   winnerSlot: number | null;
   roundWinnerSlot: number | 'draw' | null;
   hpMultiplier?: number;

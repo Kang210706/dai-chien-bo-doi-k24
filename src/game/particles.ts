@@ -11,10 +11,10 @@ export interface Particle {
   life: number;
   maxLife: number;
   gravity: number;
-  shape: 'circle' | 'spark' | 'ring' | 'heart' | 'note' | 'smoke';
+  shape: 'circle' | 'spark' | 'ring' | 'heart' | 'note' | 'smoke' | 'slash' | 'star';
 }
 
-const POOL_SIZE = 240;
+const POOL_SIZE = 320;
 
 export class ParticlePool {
   readonly items: Particle[];
@@ -75,21 +75,22 @@ export class ParticlePool {
     switch (ev.type) {
       case 'hit_light':
       case 'hit_heavy': {
-        const count = ev.type === 'hit_heavy' ? 18 : 9;
-        this.spawn(ev.x, ev.y, 0, 0, ev.type === 'hit_heavy' ? 42 : 24, baseColor, 0.24, 0, 'ring');
+        const count = ev.type === 'hit_heavy' ? 22 : 11;
+        this.spawn(ev.x, ev.y, 0, 0, ev.type === 'hit_heavy' ? 50 : 28, baseColor, 0.28, 0, 'ring');
+        this.spawn(ev.x, ev.y, 0, 0, ev.type === 'hit_heavy' ? 56 : 32, '#FFFFFF', 0.16, 0, 'slash');
         for (let i = 0; i < count; i++) {
           const angle = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.4;
-          const speed = (140 + Math.random() * 280) * power;
+          const speed = (160 + Math.random() * 320) * power;
           this.spawn(
             ev.x,
             ev.y,
             Math.cos(angle) * speed,
             Math.sin(angle) * speed - 60,
-            4 + Math.random() * 5,
-            i % 2 === 0 ? baseColor : '#FFFFFF',
-            0.25 + Math.random() * 0.25,
-            520,
-            'spark'
+            4.5 + Math.random() * 5.5,
+            i % 3 === 0 ? '#FFFFFF' : baseColor,
+            0.26 + Math.random() * 0.26,
+            500,
+            ev.type === 'hit_heavy' && i % 4 === 0 ? 'star' : 'spark'
           );
         }
         break;
@@ -223,19 +224,20 @@ export class ParticlePool {
       case 'heal':
       case 'reflect':
       case 'ult_cast': {
-        this.spawn(ev.x, ev.y, 0, 0, 56, baseColor, 0.32, 0, 'ring');
-        for (let i = 0; i < 16; i++) {
-          const a = (Math.PI * 2 * i) / 16;
+        this.spawn(ev.x, ev.y, 0, 0, 88, baseColor, 0.42, 0, 'ring');
+        this.spawn(ev.x, ev.y, 0, 0, 56, '#FFFFFF', 0.28, 0, 'ring');
+        for (let i = 0; i < 24; i++) {
+          const a = (Math.PI * 2 * i) / 24;
           this.spawn(
-            ev.x + Math.cos(a) * 25,
-            ev.y + Math.sin(a) * 25,
-            Math.cos(a) * 180,
-            Math.sin(a) * 180 - 60,
-            6,
-            baseColor,
-            0.45,
-            -50,
-            'spark'
+            ev.x + Math.cos(a) * 28,
+            ev.y + Math.sin(a) * 28,
+            Math.cos(a) * (240 + (i % 3) * 80),
+            Math.sin(a) * (240 + (i % 3) * 80) - 50,
+            8,
+            i % 2 === 0 ? baseColor : '#FDE047',
+            0.55,
+            -40,
+            i % 3 === 0 ? 'star' : 'spark'
           );
         }
         break;
@@ -294,6 +296,19 @@ export class ParticlePool {
         ctx.beginPath();
         ctx.arc(p.x, p.y, p.size * (1.4 - ratio * 0.4), 0, Math.PI * 2);
         ctx.fill();
+      } else if (p.shape === 'slash') {
+        ctx.strokeStyle = p.color;
+        ctx.lineWidth = Math.max(3, 10 * ratio);
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.size * (1.25 - ratio * 0.35), -0.9, 0.9);
+        ctx.stroke();
+      } else if (p.shape === 'star') {
+        ctx.fillStyle = p.color;
+        ctx.font = `900 ${Math.round(p.size * 2.1)}px sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('✦', p.x, p.y);
       } else if (p.shape === 'spark') {
         ctx.fillStyle = p.color;
         ctx.translate(p.x, p.y);

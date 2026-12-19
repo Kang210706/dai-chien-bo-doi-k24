@@ -88,6 +88,7 @@ function slimMatchState(state: MatchState): MatchState {
     hitstopTimer: r2(state.hitstopTimer),
     shakeTrauma: r2(state.shakeTrauma),
     ultFlashTimer: r2(state.ultFlashTimer),
+    ultIntroTimer: r2(state.ultIntroTimer ?? 0),
     events: [],
     projectiles: state.projectiles.map((p) => ({
       ...p,

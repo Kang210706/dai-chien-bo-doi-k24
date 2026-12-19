@@ -6,7 +6,16 @@ import { RosterSelectScreen } from './components/RosterSelectScreen.tsx';
 import { TitleScreen } from './components/TitleScreen.tsx';
 import { computeBotInput, createBotBrain } from './game/ai.ts';
 import { soundEngine } from './game/audio.ts';
-import { createMatchState, emptyInput, stepMatch } from './game/engine.ts';
+import {
+  ARENA_LEFT,
+  ARENA_PLATFORMS,
+  ARENA_RIGHT,
+  GRAVITY,
+  GROUND_Y,
+  createMatchState,
+  emptyInput,
+  stepMatch,
+} from './game/engine.ts';
 import { ParticlePool } from './game/particles.ts';
 import { preloadStageAssets, renderMatchFrame, renderTitleIntroFrame } from './game/renderer.ts';
 import { FIGHTER_ROSTER, getFighterSpec } from './game/roster.ts';
@@ -64,7 +73,7 @@ function buildHudSnapshot(
     roundTimer: state.roundTimer,
     phase: state.phase,
     phaseTimer: state.phaseTimer,
-    ultBannerText: state.ultBannerText,
+    ultBannerText: (state.ultIntroTimer ?? 0) > 0 ? '' : state.ultBannerText,
     ultFlashTimer: state.ultFlashTimer,
     pingMs,
   };
@@ -350,27 +359,34 @@ export default function App() {
         }
         if (msg.type === 'match_state') {
           const prevPhase = matchRef.current.phase;
-          const prevF0 = matchRef.current.fighters[0];
-          const prevF1 = matchRef.current.fighters[1];
+          const prevFighters = matchRef.current.fighters;
           const mySlot = onlineSlotRef.current;
 
           onlineTargetRef.current = msg.state;
 
           // First frame or phase change: snap cleanly
-          if (msg.state.phase !== prevPhase || msg.state.tick <= 2) {
+          if (msg.state.phase !== prevPhase || msg.state.tick <= 2 || prevFighters.length !== msg.state.fighters.length) {
             matchRef.current = msg.state;
           } else {
-            // Smooth reconciliation for local player (preserve responsive CSP) & opponent interpolation
+            // Smooth reconciliation for ALL slots (no local rubber-band stutter, smooth 2v2 opponents!)
             const nextState = msg.state;
-            for (let i = 0; i < 2; i++) {
-              const prev = i === 0 ? prevF0 : prevF1;
+            for (let i = 0; i < nextState.fighters.length; i++) {
+              const prev = prevFighters[i];
               const cur = nextState.fighters[i];
+              if (!prev) continue;
               const driftX = Math.abs(cur.x - prev.x);
               const driftY = Math.abs(cur.y - prev.y);
-              if (driftX < 120 && driftY < 120) {
-                const alpha = i === mySlot ? 0.36 : 0.48;
-                cur.x = prev.x + (cur.x - prev.x) * alpha;
-                cur.y = prev.y + (cur.y - prev.y) * alpha;
+              if (i === mySlot) {
+                if (driftX < 65 && driftY < 65 && (cur.action === 'idle' || cur.action === 'walk' || cur.action === 'jump')) {
+                  // Keep local forward prediction smooth; only gently blend tiny drift toward server
+                  cur.x = prev.x + (cur.x - prev.x) * 0.14;
+                  cur.y = prev.y + (cur.y - prev.y) * 0.18;
+                  cur.vy = prev.vy + (cur.vy - prev.vy) * 0.25;
+                  cur.walkCycle = prev.walkCycle;
+                }
+              } else if (driftX < 180 && driftY < 180) {
+                cur.x = prev.x + (cur.x - prev.x) * 0.38;
+                cur.y = prev.y + (cur.y - prev.y) * 0.38;
               }
             }
             matchRef.current = nextState;
@@ -633,9 +649,9 @@ export default function App() {
             socketRef.current?.send({ type: 'input', input: localInput });
           }
 
-          // Zero-latency client-side prediction for local fighter movement AND jump!
+          // Full silky 0ms client-side prediction for local fighter (move + jump + gravity + platforms!)
           const mySlot = onlineSlotRef.current;
-          if (mySlot !== null && state.phase === 'fighting') {
+          if (mySlot !== null && state.phase === 'fighting' && (state.ultIntroTimer ?? 0) <= 0) {
             const me = state.fighters[mySlot];
             if (me && (me.action === 'idle' || me.action === 'walk' || me.action === 'jump')) {
               const spec = getFighterSpec(me.fighterId);
@@ -643,16 +659,42 @@ export default function App() {
                 ? { ...localInput, left: localInput.right, right: localInput.left }
                 : localInput;
               const moveDir = (effInput.right ? 1 : 0) - (effInput.left ? 1 : 0);
-              if (moveDir !== 0 && !(me.hypnotizeTimer && me.hypnotizeTimer > 0)) {
-                const speedMult = (me.speedBuffTimer > 0 ? 1.42 : 1) * (me.slowTimer > 0 ? 0.58 : 1);
-                me.x = Math.max(80, Math.min(1620, me.x + moveDir * spec.moveSpeed * speedMult * dt));
-                me.walkCycle += Math.abs(spec.moveSpeed * dt) * 0.065;
-                if (me.grounded) me.action = 'walk';
-              }
+              const speedMult = (me.speedBuffTimer > 0 ? 1.42 : 1) * (me.slowTimer > 0 ? 0.58 : 1);
+              const targetVx = moveDir !== 0 && !(me.hypnotizeTimer && me.hypnotizeTimer > 0)
+                ? moveDir * spec.moveSpeed * speedMult
+                : 0;
+              me.vx += (targetVx - me.vx) * (1 - Math.exp(-26 * dt));
+              if (Math.abs(me.vx) < 4) me.vx = 0;
+
               if (effInput.jump && me.grounded) {
                 me.vy = -spec.jumpForce;
                 me.grounded = false;
                 me.action = 'jump';
+              }
+
+              const prevY = me.y;
+              me.x = Math.max(ARENA_LEFT, Math.min(ARENA_RIGHT, me.x + me.vx * dt));
+              if (!me.grounded) {
+                me.vy += GRAVITY * dt;
+                me.y += me.vy * dt;
+                if (me.vy >= 0 && !effInput.block) {
+                  for (const plat of ARENA_PLATFORMS) {
+                    if (me.x >= plat.x - 16 && me.x <= plat.x + plat.w + 16 && prevY <= plat.y + 8 && me.y >= plat.y) {
+                      me.y = plat.y;
+                      me.vy = 0;
+                      me.grounded = true;
+                      break;
+                    }
+                  }
+                }
+                if (me.y >= GROUND_Y) {
+                  me.y = GROUND_Y;
+                  me.vy = 0;
+                  me.grounded = true;
+                }
+              } else {
+                me.walkCycle += Math.abs(me.vx * dt) * 0.065;
+                me.action = Math.abs(me.vx) > 10 ? 'walk' : 'idle';
               }
             }
           }
@@ -713,7 +755,10 @@ export default function App() {
           }
         }
 
-        renderMatchFrame(ctx, width, height, state, particlesRef.current, timeSec, { stageTheme: stageThemeRef.current });
+        renderMatchFrame(ctx, width, height, state, particlesRef.current, timeSec, {
+          stageTheme: stageThemeRef.current,
+          localSlot: modeRef.current === 'online' ? onlineSlotRef.current : 0,
+        });
 
         // Throttled HUD updates (~12Hz on mobile to save CPU for locked 60fps canvas!)
         hudSyncAccum += dt;

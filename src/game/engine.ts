@@ -474,6 +474,10 @@ function startSkill1(state: MatchState, f: FighterState, opp: FighterState): voi
   f.actionHitApplied = false;
   f.squashX = 1.2;
   f.squashY = 0.85;
+  // Air Skill 1 hang-time for slick aerial combos!
+  if (!f.grounded) {
+    f.vy = Math.min(f.vy, -135);
+  }
 
   switch (f.fighterId) {
     case 'chi_nho': {
@@ -970,25 +974,38 @@ function startSkill2(state: MatchState, f: FighterState, opp: FighterState): voi
   }
 }
 
+export const ULT_INTRO_DURATION = 0.72;
+
 function startUltimate(state: MatchState, f: FighterState): void {
   const spec = getFighterSpec(f.fighterId);
   f.energy = 0;
   f.action = 'ult';
-  f.actionDuration = 0.75;
-  f.actionTimer = 0.75;
+  f.actionDuration = ULT_INTRO_DURATION + 0.55;
+  f.actionTimer = f.actionDuration;
   f.actionHitApplied = false;
-  f.invulnTimer = 0.55;
+  f.invulnTimer = ULT_INTRO_DURATION + 0.35;
   f.vx = 0;
 
-  state.hitstopTimer = 0.12;
-  state.ultFlashTimer = 0.75;
+  // Super Freeze Cut-In Intro FIRST, then payload fires when ultIntroTimer hits 0!
+  state.hitstopTimer = 0;
+  state.ultIntroTimer = ULT_INTRO_DURATION;
+  state.ultIntroMax = ULT_INTRO_DURATION;
+  state.ultIntroSlot = f.slot;
+  state.ultPendingSlot = f.slot;
+  state.ultFlashTimer = ULT_INTRO_DURATION + 0.65;
   state.ultFlashColor = spec.accentColor;
   state.ultBannerText = `${spec.name.toUpperCase()} · ${spec.ultimate.name.toUpperCase()}`;
   state.ultBannerSlot = f.slot;
-  state.shakeTrauma = clamp(state.shakeTrauma + 0.65, 0, 1);
+  state.shakeTrauma = clamp(state.shakeTrauma + 0.45, 0, 1);
 
-  emitEvent(state, 'ult_cast', f.x, f.y - 90, f.slot, spec.accentColor, 1.6);
-  addCallout(state, f.x, f.y - 170, spec.ultimate.shortName.toUpperCase() + '!', spec.accentColor, 1.4, 1.3);
+  emitEvent(state, 'ult_cast', f.x, f.y - 90, f.slot, spec.accentColor, 1.4);
+}
+
+function fireUltimatePayload(state: MatchState, f: FighterState): void {
+  const spec = getFighterSpec(f.fighterId);
+  state.shakeTrauma = clamp(state.shakeTrauma + 0.68, 0, 1);
+  emitEvent(state, 'ult_cast', f.x, f.y - 90, f.slot, spec.accentColor, 1.9);
+  addCallout(state, f.x, f.y - 185, spec.ultimate.shortName.toUpperCase() + '!', spec.accentColor, 1.0, 1.25);
 
   switch (f.fighterId) {
     case 'chi_nho': {
@@ -1580,11 +1597,13 @@ function stepFighter(
       const moveDir = (input.right ? 1 : 0) - (input.left ? 1 : 0);
 
       if (moveDir !== 0) {
-        f.vx = moveDir * moveSpeed;
+        // Silky dt-independent acceleration instead of instant snap jitter
+        const targetVx = moveDir * moveSpeed;
+        f.vx += (targetVx - f.vx) * (1 - Math.exp(-26 * dt));
         if (f.grounded) f.action = 'walk';
       } else {
-        f.vx *= Math.exp(-20 * dt);
-        if (Math.abs(f.vx) < 8) f.vx = 0;
+        f.vx *= Math.exp(-18 * dt);
+        if (Math.abs(f.vx) < 6) f.vx = 0;
         if (f.grounded) f.action = 'idle';
       }
 
@@ -1733,7 +1752,8 @@ function resolveFighterPushApart(f0: FighterState, f1: FighterState): void {
   const dx = f1.x - f0.x;
   const dy = Math.abs(f1.y - f0.y);
   if (Math.abs(dx) < minSep && dy < 75) {
-    const overlap = (minSep - Math.abs(dx)) * 0.5;
+    // Gentle push-apart nudge eliminates jitter when brushing past another fighter
+    const overlap = (minSep - Math.abs(dx)) * 0.35;
     const dir = dx >= 0 ? 1 : -1;
     f0.x = clamp(f0.x - dir * overlap, ARENA_LEFT, ARENA_RIGHT);
     f1.x = clamp(f1.x + dir * overlap, ARENA_LEFT, ARENA_RIGHT);
@@ -1919,6 +1939,19 @@ export function stepMatch(
     c.y -= dt * 36;
     return c.ttl > 0;
   });
+
+  // Ultimate Super Freeze Cut-In Intro: pauses combat briefly while displaying dramatic slash portrait, then fires!
+  if ((state.ultIntroTimer ?? 0) > 0) {
+    state.ultIntroTimer = Math.max(0, (state.ultIntroTimer ?? 0) - dt);
+    if ((state.ultIntroTimer ?? 0) <= 0 && state.ultPendingSlot !== null && state.ultPendingSlot !== undefined) {
+      const caster = state.fighters[state.ultPendingSlot];
+      state.ultPendingSlot = null;
+      if (caster && caster.action !== 'ko') {
+        fireUltimatePayload(state, caster);
+      }
+    }
+    return state.events;
+  }
 
   // Hitstop freeze
   if (state.hitstopTimer > 0) {

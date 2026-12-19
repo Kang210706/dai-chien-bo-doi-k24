@@ -1,0 +1,155 @@
+import { Home, Play, RotateCcw, Trophy, Users } from 'lucide-react';
+import type { GameMode } from '../game/types.ts';
+
+interface MatchModalProps {
+  variant: 'paused' | 'gameover';
+  mode: GameMode;
+  winnerText?: string;
+  subText?: string;
+  wins: [number, number];
+  damageDealt: [number, number];
+  maxCombo: [number, number];
+  p1Name: string;
+  p2Name: string;
+  onResume?: () => void;
+  onRematch: () => void;
+  onChangeFighters: () => void;
+  onReturnTitle: () => void;
+}
+
+export function MatchModal({
+  variant,
+  mode,
+  winnerText,
+  subText,
+  wins,
+  damageDealt,
+  maxCombo,
+  p1Name,
+  p2Name,
+  onResume,
+  onRematch,
+  onChangeFighters,
+  onReturnTitle,
+}: MatchModalProps) {
+  return (
+    <div className="fixed inset-0 z-30 flex items-center justify-center p-4 bg-[#071117]/82">
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={variant === 'paused' ? 'Tạm dừng trận đấu' : 'Kết quả trận đấu'}
+        className="w-full max-w-md rounded-xl bg-[#0F2029] border border-[#3E9E98]/50 p-6 shadow-2xl text-center"
+      >
+        {variant === 'paused' ? (
+          <>
+            <h2 className="font-display text-4xl font-extrabold uppercase tracking-wide text-white">
+              Tạm Dừng
+            </h2>
+            <p className="text-sm text-slate-300 mt-1 mb-6">
+              Trận đấu Đại chiến bố đời K24 đang tạm nghỉ.
+            </p>
+            <div className="flex flex-col gap-2.5">
+              <button
+                type="button"
+                onClick={onResume}
+                className="w-full min-h-[48px] px-5 py-2.5 rounded-lg bg-[#E11D48] hover:bg-[#BE123C] text-white font-bold flex items-center justify-center gap-2 cursor-pointer"
+              >
+                <Play className="w-4 h-4 fill-current" />
+                <span>Tiếp Tục</span>
+              </button>
+              <button
+                type="button"
+                onClick={onRematch}
+                className="w-full min-h-[46px] px-5 py-2.5 rounded-lg bg-[#162F3C] hover:bg-[#1E4051] text-slate-100 font-semibold flex items-center justify-center gap-2 cursor-pointer"
+              >
+                <RotateCcw className="w-4 h-4" />
+                <span>Đấu Lại Từ Đầu</span>
+              </button>
+              <button
+                type="button"
+                onClick={onChangeFighters}
+                className="w-full min-h-[46px] px-5 py-2.5 rounded-lg bg-[#162F3C] hover:bg-[#1E4051] text-slate-100 font-semibold flex items-center justify-center gap-2 cursor-pointer"
+              >
+                <Users className="w-4 h-4" />
+                <span>Đổi Nhân Vật</span>
+              </button>
+              <button
+                type="button"
+                onClick={onReturnTitle}
+                className="w-full min-h-[44px] px-5 py-2.5 rounded-lg bg-[#09161D] hover:bg-[#122631] border border-slate-700 text-slate-300 font-semibold flex items-center justify-center gap-2 cursor-pointer"
+              >
+                <Home className="w-4 h-4" />
+                <span>Về Màn Hình Chính</span>
+              </button>
+            </div>
+          </>
+        ) : (
+          <>
+            <div className="mx-auto w-14 h-14 rounded-full bg-amber-500/20 border border-amber-400/50 flex items-center justify-center mb-3">
+              <Trophy className="w-7 h-7 text-amber-300" />
+            </div>
+            <h2 className="font-display text-4xl font-extrabold uppercase tracking-wide text-white">
+              {winnerText ?? 'Kết Thúc Trận Đấu'}
+            </h2>
+            {subText && <p className="text-sm text-slate-300 mt-1">{subText}</p>}
+
+            {/* Tabular Match Metrics */}
+            <div className="grid grid-cols-3 gap-2.5 my-5">
+              <div className="rounded-lg bg-[#09161D] border border-slate-700/70 p-2.5">
+                <div className="text-[11px] font-semibold uppercase text-slate-400">Tỉ Số Hiệp</div>
+                <div className="font-mono-tabular text-xl font-bold text-white mt-0.5">
+                  {wins[0]} - {wins[1]}
+                </div>
+              </div>
+              <div className="rounded-lg bg-[#09161D] border border-slate-700/70 p-2.5">
+                <div className="text-[11px] font-semibold uppercase text-slate-400">Sát Thương</div>
+                <div className="font-mono-tabular text-lg font-bold text-amber-300 mt-0.5">
+                  {damageDealt[0]} / {damageDealt[1]}
+                </div>
+              </div>
+              <div className="rounded-lg bg-[#09161D] border border-slate-700/70 p-2.5">
+                <div className="text-[11px] font-semibold uppercase text-slate-400">Max Combo</div>
+                <div className="font-mono-tabular text-lg font-bold text-[#67C7C0] mt-0.5">
+                  {maxCombo[0]} / {maxCombo[1]}
+                </div>
+              </div>
+            </div>
+            <div className="text-xs text-slate-400 mb-5">
+              {p1Name} vs {p2Name}
+            </div>
+
+            <div className="flex flex-col gap-2.5">
+              <button
+                type="button"
+                data-start="true"
+                onClick={onRematch}
+                className="w-full min-h-[48px] px-5 py-2.5 rounded-lg bg-[#E11D48] hover:bg-[#BE123C] text-white font-bold flex items-center justify-center gap-2 cursor-pointer"
+              >
+                <RotateCcw className="w-4 h-4" />
+                <span>{mode === 'online' ? 'Tái Đấu Online' : 'Đấu Lại Ngay'}</span>
+              </button>
+              {mode !== 'online' && (
+                <button
+                  type="button"
+                  onClick={onChangeFighters}
+                  className="w-full min-h-[46px] px-5 py-2.5 rounded-lg bg-[#162F3C] hover:bg-[#1E4051] text-slate-100 font-semibold flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <Users className="w-4 h-4" />
+                  <span>Chọn Nhân Vật Khác</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={onReturnTitle}
+                className="w-full min-h-[44px] px-5 py-2.5 rounded-lg bg-[#09161D] hover:bg-[#122631] border border-slate-700 text-slate-300 font-semibold flex items-center justify-center gap-2 cursor-pointer"
+              >
+                <Home className="w-4 h-4" />
+                <span>Về Màn Hình Chính</span>
+              </button>
+            </div>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,282 @@
+export type FighterId =
+  | 'chi_nho'
+  | 'thu_nginh'
+  | 'chanh_tho'
+  | 'bo_khang'
+  | 'james_jesp'
+  | 'bu_ngao'
+  | 'dat_mit'
+  | 'than_lan'
+  | 'o_chan'
+  | 'lay';
+
+export type GameMode = 'ai' | 'local' | 'online';
+
+export type ScreenState = 'title' | 'lobby' | 'select' | 'playing' | 'paused' | 'gameover';
+
+export type FighterAction =
+  | 'idle'
+  | 'walk'
+  | 'jump'
+  | 'block'
+  | 'dash'
+  | 'attack'
+  | 'skill1'
+  | 'skill2'
+  | 'ult'
+  | 'hurt'
+  | 'ko'
+  | 'victory';
+
+export type SpecialForm = 'none' | 'tire' | 'grandpa' | 'yoga' | 'aerobics' | 'flex' | 'sprint';
+
+export interface SkillSpec {
+  name: string;
+  shortName: string;
+  description: string;
+  cooldown: number;
+  damage: number;
+}
+
+export interface FighterSpec {
+  id: FighterId;
+  name: string;
+  nickname: string;
+  gender: 'male' | 'female';
+  heightCm: number;
+  heightScale: number;
+  build: 'muscular' | 'tall' | 'athletic' | 'average' | 'chubby' | 'compact';
+  hasGlasses: boolean;
+  accentColor: string;
+  secondaryColor: string;
+  hairColor: string;
+  hairStyle:
+    | 'ponytail'
+    | 'spiky'
+    | 'runner'
+    | 'parted'
+    | 'slick'
+    | 'buzz'
+    | 'fluffy'
+    | 'crest'
+    | 'curtain'
+    | 'round';
+  maxHp: number;
+  moveSpeed: number;
+  jumpForce: number;
+  attackDamage: number;
+  attackRange: number;
+  tagline: string;
+  normalAttackName: string;
+  skill1: SkillSpec;
+  skill2: SkillSpec;
+  ultimate: SkillSpec;
+}
+
+export interface InputState {
+  left: boolean;
+  right: boolean;
+  jump: boolean;
+  block: boolean;
+  dash: boolean;
+  attack: boolean;
+  skill1: boolean;
+  skill2: boolean;
+  ult: boolean;
+}
+
+export interface FighterState {
+  slot: 0 | 1;
+  fighterId: FighterId;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  facing: 1 | -1;
+  grounded: boolean;
+  hp: number;
+  maxHp: number;
+  energy: number;
+  maxEnergy: number;
+  action: FighterAction;
+  actionTimer: number;
+  actionDuration: number;
+  actionHitApplied: boolean;
+  comboStep: number;
+  comboCount: number;
+  comboResetTimer: number;
+  cdSkill1: number;
+  cdSkill2: number;
+  cdDash: number;
+  invulnTimer: number;
+  hitFlashTimer: number;
+  armorTimer: number;
+  reflectTimer: number;
+  speedBuffTimer: number;
+  slowTimer: number;
+  confuseTimer: number;
+  specialForm: SpecialForm;
+  formTimer: number;
+  walkCycle: number;
+  squashX: number;
+  squashY: number;
+  coyoteTimer: number;
+  jumpBufferedTimer: number;
+  parryTimer?: number;
+  attackBufferedTimer?: number;
+  skill1BufferedTimer?: number;
+  skill2BufferedTimer?: number;
+  ultBufferedTimer?: number;
+  prevInput: InputState;
+}
+
+export type ProjectileKind =
+  | 'scissor_wave'
+  | 'fart_cloud'
+  | 'wind_gust'
+  | 'music_note'
+  | 'mic_feedback'
+  | 'lie_bubble'
+  | 'tire_shockwave'
+  | 'milk_bottle'
+  | 'stroller'
+  | 'word_bomb'
+  | 'word_mine'
+  | 'fangirl_rush'
+  | 'heart_orb'
+  | 'disco_wave'
+  | 'mega_scissor'
+  | 'fart_tsunami'
+  | 'sonic_beam'
+  | 'lie_tornado';
+
+export interface ProjectileState {
+  id: number;
+  ownerSlot: 0 | 1;
+  kind: ProjectileKind;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  radius: number;
+  damage: number;
+  knockbackX: number;
+  knockbackY: number;
+  ttl: number;
+  maxTtl: number;
+  piercing: boolean;
+  dotInterval: number;
+  dotTimer: number;
+  label?: string;
+  color: string;
+  secondaryColor?: string;
+  hitSlots: number[];
+  slowAmount?: number;
+  confuseDuration?: number;
+  explodeOnEnd?: boolean;
+  gravity?: number;
+  bounceGround?: boolean;
+}
+
+export interface ComicCallout {
+  id: number;
+  x: number;
+  y: number;
+  text: string;
+  color: string;
+  ttl: number;
+  maxTtl: number;
+  scale: number;
+}
+
+export type MatchEventType =
+  | 'hit_light'
+  | 'hit_heavy'
+  | 'block'
+  | 'jump'
+  | 'dash'
+  | 'ko'
+  | 'round_start'
+  | 'victory'
+  | 'skill_scissor'
+  | 'skill_fart'
+  | 'skill_sprint'
+  | 'skill_sing'
+  | 'skill_mic_buzz'
+  | 'skill_lie'
+  | 'skill_tire'
+  | 'skill_grandpa'
+  | 'skill_bomb'
+  | 'skill_fangirl'
+  | 'skill_aerobics'
+  | 'skill_yoga'
+  | 'ult_cast'
+  | 'heal'
+  | 'reflect';
+
+export interface MatchEvent {
+  id: number;
+  type: MatchEventType;
+  x: number;
+  y: number;
+  slot?: 0 | 1;
+  color?: string;
+  intensity?: number;
+}
+
+export type RoundPhase = 'countdown' | 'fighting' | 'round_end' | 'match_end';
+
+export interface MatchState {
+  tick: number;
+  round: number;
+  maxRounds: number;
+  wins: [number, number];
+  phase: RoundPhase;
+  phaseTimer: number;
+  roundTimer: number;
+  hitstopTimer: number;
+  shakeTrauma: number;
+  ultFlashTimer: number;
+  ultFlashColor: string;
+  ultBannerText: string;
+  ultBannerSlot: 0 | 1;
+  winnerSlot: 0 | 1 | null;
+  roundWinnerSlot: 0 | 1 | 'draw' | null;
+  fighters: [FighterState, FighterState];
+  projectiles: ProjectileState[];
+  callouts: ComicCallout[];
+  events: MatchEvent[];
+  nextEntityId: number;
+  damageDealt: [number, number];
+  maxCombo: [number, number];
+}
+
+export interface RoomPlayerInfo {
+  slot: 0 | 1;
+  name: string;
+  fighterId: FighterId;
+  ready: boolean;
+  connected: boolean;
+}
+
+export interface RoomSnapshot {
+  code: string;
+  status: 'waiting' | 'selecting' | 'playing' | 'finished';
+  players: [RoomPlayerInfo | null, RoomPlayerInfo | null];
+}
+
+export type ClientMessage =
+  | { type: 'create_room'; playerName: string }
+  | { type: 'join_room'; code: string; playerName: string }
+  | { type: 'select_fighter'; fighterId: FighterId }
+  | { type: 'toggle_ready'; ready: boolean }
+  | { type: 'input'; input: InputState }
+  | { type: 'request_rematch' }
+  | { type: 'leave_room' };
+
+export type ServerMessage =
+  | { type: 'room_joined'; code: string; slot: 0 | 1; room: RoomSnapshot }
+  | { type: 'room_update'; room: RoomSnapshot }
+  | { type: 'room_error'; message: string }
+  | { type: 'match_state'; state: MatchState; events: MatchEvent[] }
+  | { type: 'opponent_disconnected'; message: string };

@@ -1,0 +1,807 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { BattleHud, type HudSnapshot } from './components/BattleHud.tsx';
+import { MatchModal } from './components/MatchModal.tsx';
+import { OnlineLobbyModal } from './components/OnlineLobbyModal.tsx';
+import { RosterSelectScreen } from './components/RosterSelectScreen.tsx';
+import { TitleScreen } from './components/TitleScreen.tsx';
+import { computeBotInput, createBotBrain } from './game/ai.ts';
+import { soundEngine } from './game/audio.ts';
+import { createMatchState, emptyInput, stepMatch } from './game/engine.ts';
+import { ParticlePool } from './game/particles.ts';
+import { preloadStageAssets, renderMatchFrame } from './game/renderer.ts';
+import { FIGHTER_ROSTER, getFighterSpec } from './game/roster.ts';
+import type {
+  FighterId,
+  GameMode,
+  InputState,
+  MatchState,
+  RoomSnapshot,
+  ScreenState,
+  ServerMessage,
+} from './game/types.ts';
+import { RoomSocketClient } from './net/roomSocket.ts';
+import { normalizeRoomCode } from './shared/roomLogic.ts';
+
+function buildHudSnapshot(
+  state: MatchState,
+  ghostHp: [number, number],
+  p1Label: string,
+  p2Label: string
+): HudSnapshot {
+  const f0 = state.fighters[0];
+  const f1 = state.fighters[1];
+  return {
+    p1Id: f0.fighterId,
+    p2Id: f1.fighterId,
+    p1Name: p1Label,
+    p2Name: p2Label,
+    p1Hp: f0.hp,
+    p1MaxHp: f0.maxHp,
+    p1GhostHp: ghostHp[0],
+    p1Energy: f0.energy,
+    p1Combo: f0.comboCount,
+    p1Cd1: f0.cdSkill1,
+    p1Cd2: f0.cdSkill2,
+    p1Confused: f0.confuseTimer > 0,
+    p2Hp: f1.hp,
+    p2MaxHp: f1.maxHp,
+    p2GhostHp: ghostHp[1],
+    p2Energy: f1.energy,
+    p2Combo: f1.comboCount,
+    p2Cd1: f1.cdSkill1,
+    p2Cd2: f1.cdSkill2,
+    p2Confused: f1.confuseTimer > 0,
+    round: state.round,
+    wins: [state.wins[0], state.wins[1]],
+    roundTimer: state.roundTimer,
+    phase: state.phase,
+    phaseTimer: state.phaseTimer,
+    ultBannerText: state.ultBannerText,
+    ultFlashTimer: state.ultFlashTimer,
+  };
+}
+
+function inputsEqual(a: InputState, b: InputState): boolean {
+  return (
+    a.left === b.left &&
+    a.right === b.right &&
+    a.jump === b.jump &&
+    a.block === b.block &&
+    a.dash === b.dash &&
+    a.attack === b.attack &&
+    a.skill1 === b.skill1 &&
+    a.skill2 === b.skill2 &&
+    a.ult === b.ult
+  );
+}
+
+export default function App() {
+  const params = new URLSearchParams(typeof window !== 'undefined' ? window.location.search : '');
+  const autostart = params.get('autostart') === '1';
+  const initialRoomParam = normalizeRoomCode(params.get('room') ?? '');
+
+  const [screen, setScreen] = useState<ScreenState>(() => {
+    if (autostart) return 'playing';
+    if (initialRoomParam.length >= 4) return 'lobby';
+    return 'title';
+  });
+  const [mode, setMode] = useState<GameMode>(() => (initialRoomParam.length >= 4 ? 'online' : 'ai'));
+  const [p1Id, setP1Id] = useState<FighterId>('bo_khang');
+  const [p2Id, setP2Id] = useState<FighterId>('chi_nho');
+  const [activePickSlot, setActivePickSlot] = useState<0 | 1>(0);
+  const [muted, setMuted] = useState(false);
+  const [showTouchControls, setShowTouchControls] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    return window.innerWidth < 900 || 'ontouchstart' in window;
+  });
+
+  // Online room state
+  const [onlineRoom, setOnlineRoom] = useState<RoomSnapshot | null>(null);
+  const [onlineSlot, setOnlineSlot] = useState<0 | 1 | null>(null);
+  const [lobbyConnecting, setLobbyConnecting] = useState(false);
+  const [lobbyError, setLobbyError] = useState<string | null>(null);
+
+  // Match end frozen snapshot
+  const [endSummary, setEndSummary] = useState<{
+    winnerText: string;
+    subText: string;
+    wins: [number, number];
+    damageDealt: [number, number];
+    maxCombo: [number, number];
+    p1Name: string;
+    p2Name: string;
+  } | null>(null);
+
+  // Refs for decoupled 60Hz loop
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const screenRef = useRef<ScreenState>(screen);
+  const modeRef = useRef<GameMode>(mode);
+  const onlineSlotRef = useRef<0 | 1 | null>(onlineSlot);
+  const onlineRoomRef = useRef<RoomSnapshot | null>(onlineRoom);
+
+  const matchRef = useRef<MatchState>(createMatchState('bo_khang', 'chi_nho'));
+  const demoMatchRef = useRef<MatchState>(createMatchState('chanh_tho', 'thu_nginh'));
+  const demoBrain0Ref = useRef(createBotBrain());
+  const demoBrain1Ref = useRef(createBotBrain());
+  const aiBrainRef = useRef(createBotBrain());
+  const particlesRef = useRef(new ParticlePool());
+  const ghostHpRef = useRef<[number, number]>([104, 112]);
+
+  const keysPressedRef = useRef<Set<string>>(new Set());
+  const touchInputRef = useRef<InputState>(emptyInput());
+  const lastSentOnlineInputRef = useRef<InputState>(emptyInput());
+  const socketRef = useRef<RoomSocketClient | null>(null);
+
+  const [hud, setHud] = useState<HudSnapshot>(() =>
+    buildHudSnapshot(
+      matchRef.current,
+      ghostHpRef.current,
+      getFighterSpec('bo_khang').name,
+      getFighterSpec('chi_nho').name
+    )
+  );
+
+  // Sync refs & body[data-state]
+  useEffect(() => {
+    screenRef.current = screen;
+    document.body.dataset.state = screen;
+    if (screen === 'playing') {
+      keysPressedRef.current.clear();
+      touchInputRef.current = emptyInput();
+      if (document.activeElement instanceof HTMLElement) {
+        document.activeElement.blur();
+      }
+      soundEngine.startBgm();
+    } else {
+      soundEngine.stopBgm();
+    }
+  }, [screen]);
+
+  useEffect(() => {
+    modeRef.current = mode;
+  }, [mode]);
+
+  useEffect(() => {
+    onlineSlotRef.current = onlineSlot;
+  }, [onlineSlot]);
+
+  useEffect(() => {
+    onlineRoomRef.current = onlineRoom;
+  }, [onlineRoom]);
+
+  const getPlayerLabels = useCallback((): [string, string] => {
+    const state = matchRef.current;
+    const f0Name = getFighterSpec(state.fighters[0].fighterId).name;
+    const f1Name = getFighterSpec(state.fighters[1].fighterId).name;
+    if (modeRef.current === 'online' && onlineRoomRef.current) {
+      const n0 = onlineRoomRef.current.players[0]?.name;
+      const n1 = onlineRoomRef.current.players[1]?.name;
+      return [n0 ? `${f0Name} (${n0})` : f0Name, n1 ? `${f1Name} (${n1})` : f1Name];
+    }
+    return [f0Name, modeRef.current === 'ai' ? `${f1Name} (AI)` : f1Name];
+  }, []);
+
+  const freezeMatchSummary = useCallback(
+    (state: MatchState) => {
+      const [p1Name, p2Name] = getPlayerLabels();
+      const winSlot = state.winnerSlot ?? (state.wins[0] >= state.wins[1] ? 0 : 1);
+      const winnerLabel = winSlot === 0 ? p1Name : p2Name;
+
+      let headline = `${winnerLabel} Chiến Thắng!`;
+      let sub = 'Bá chủ Đại chiến bố đời K24!';
+      if (modeRef.current === 'online' && onlineSlotRef.current !== null) {
+        const iWon = winSlot === onlineSlotRef.current;
+        headline = iWon ? 'Bạn Đã Chiến Thắng!' : 'Bạn Đã Thất Bại!';
+        sub = `${winnerLabel} giành chiến thắng chung cuộc ${state.wins[0]} - ${state.wins[1]}.`;
+      } else if (modeRef.current === 'ai') {
+        headline = winSlot === 0 ? 'Bạn Đã Chiến Thắng!' : 'Máy Đã Chiến Thắng!';
+        sub = `${winnerLabel} thống trị Đại chiến bố đời K24.`;
+      }
+
+      setEndSummary({
+        winnerText: headline,
+        subText: sub,
+        wins: [state.wins[0], state.wins[1]],
+        damageDealt: [state.damageDealt[0], state.damageDealt[1]],
+        maxCombo: [state.maxCombo[0], state.maxCombo[1]],
+        p1Name,
+        p2Name,
+      });
+      setScreen('gameover');
+    },
+    [getPlayerLabels]
+  );
+
+  // Initialize autostart state cleanly on mount
+  useEffect(() => {
+    preloadStageAssets();
+    if (autostart) {
+      const fresh = createMatchState('bo_khang', 'chi_nho');
+      fresh.phase = 'fighting';
+      fresh.phaseTimer = 0;
+      matchRef.current = fresh;
+      ghostHpRef.current = [fresh.fighters[0].maxHp, fresh.fighters[1].maxHp];
+      setHud(buildHudSnapshot(fresh, ghostHpRef.current, 'Bố Khang', 'Chí Nho (AI)'));
+    }
+  }, [autostart]);
+
+  // WebSocket setup for real online multiplayer
+  const ensureSocket = useCallback(() => {
+    if (socketRef.current) return socketRef.current;
+    const client = new RoomSocketClient(
+      (msg: ServerMessage) => {
+        if (msg.type === 'room_error') {
+          setLobbyConnecting(false);
+          setLobbyError(msg.message);
+          return;
+        }
+        if (msg.type === 'room_joined') {
+          setLobbyConnecting(false);
+          setLobbyError(null);
+          setMode('online');
+          setOnlineSlot(msg.slot);
+          setOnlineRoom(msg.room);
+          if (msg.room.players[0]) setP1Id(msg.room.players[0].fighterId);
+          if (msg.room.players[1]) setP2Id(msg.room.players[1].fighterId);
+          if (msg.room.status === 'selecting') {
+            setScreen('select');
+          } else {
+            setScreen('lobby');
+          }
+          return;
+        }
+        if (msg.type === 'room_update') {
+          setOnlineRoom(msg.room);
+          if (msg.room.players[0]) setP1Id(msg.room.players[0].fighterId);
+          if (msg.room.players[1]) setP2Id(msg.room.players[1].fighterId);
+          if (msg.room.status === 'selecting' && screenRef.current !== 'select') {
+            setScreen('select');
+          } else if (msg.room.status === 'playing' && screenRef.current !== 'playing') {
+            particlesRef.current.clear();
+            setEndSummary(null);
+            setScreen('playing');
+          } else if (msg.room.status === 'waiting') {
+            setScreen('lobby');
+          }
+          return;
+        }
+        if (msg.type === 'opponent_disconnected') {
+          setLobbyError(msg.message);
+          setScreen('lobby');
+          return;
+        }
+        if (msg.type === 'match_state') {
+          const prevPhase = matchRef.current.phase;
+          matchRef.current = msg.state;
+          for (const ev of msg.events) {
+            particlesRef.current.burstFromEvent(ev);
+            soundEngine.playEvent(ev);
+          }
+          if (msg.state.phase === 'match_end' && prevPhase !== 'match_end') {
+            freezeMatchSummary(msg.state);
+          }
+        }
+      },
+      () => {
+        setLobbyConnecting(false);
+        if (modeRef.current === 'online' && screenRef.current !== 'title') {
+          setLobbyError('Mất kết nối tới máy chủ phòng đấu. Vui lòng thử lại.');
+          setOnlineRoom(null);
+          setOnlineSlot(null);
+          setScreen('lobby');
+        }
+      }
+    );
+    socketRef.current = client;
+    return client;
+  }, [freezeMatchSummary]);
+
+  useEffect(() => {
+    return () => {
+      socketRef.current?.close();
+      soundEngine.stopBgm();
+    };
+  }, []);
+
+  // Build keyboard + touch InputState for P1 / P2
+  const readLocalInputs = useCallback((): [InputState, InputState] => {
+    const keys = keysPressedRef.current;
+    const touch = touchInputRef.current;
+
+    if (modeRef.current === 'local') {
+      const p1: InputState = {
+        left: keys.has('KeyA') || touch.left,
+        right: keys.has('KeyD') || touch.right,
+        jump: keys.has('KeyW') || touch.jump,
+        block: keys.has('KeyS') || touch.block,
+        dash: keys.has('ShiftLeft') || keys.has('KeyQ') || touch.dash,
+        attack: keys.has('KeyF') || keys.has('KeyJ') || touch.attack,
+        skill1: keys.has('KeyG') || keys.has('KeyK') || touch.skill1,
+        skill2: keys.has('KeyH') || keys.has('KeyL') || touch.skill2,
+        ult: keys.has('KeyT') || keys.has('KeyU') || touch.ult,
+      };
+      const p2: InputState = {
+        left: keys.has('ArrowLeft'),
+        right: keys.has('ArrowRight'),
+        jump: keys.has('ArrowUp'),
+        block: keys.has('ArrowDown'),
+        dash: keys.has('ShiftRight') || keys.has('Numpad0'),
+        attack: keys.has('Numpad1') || keys.has('Digit1') || keys.has('Comma'),
+        skill1: keys.has('Numpad2') || keys.has('Digit2') || keys.has('Period'),
+        skill2: keys.has('Numpad3') || keys.has('Digit3') || keys.has('Slash'),
+        ult: keys.has('Numpad4') || keys.has('Digit4') || keys.has('Enter'),
+      };
+      return [p1, p2];
+    }
+
+    // Single player (AI) or Online single-device control: support both WASD+JKLU and Arrows+ZXCV
+    const single: InputState = {
+      left: keys.has('KeyA') || keys.has('ArrowLeft') || touch.left,
+      right: keys.has('KeyD') || keys.has('ArrowRight') || touch.right,
+      jump: keys.has('KeyW') || keys.has('ArrowUp') || keys.has('Space') || touch.jump,
+      block: keys.has('KeyS') || keys.has('ArrowDown') || touch.block,
+      dash: keys.has('ShiftLeft') || keys.has('ShiftRight') || keys.has('KeyE') || touch.dash,
+      attack: keys.has('KeyJ') || keys.has('KeyZ') || touch.attack,
+      skill1: keys.has('KeyK') || keys.has('KeyX') || touch.skill1,
+      skill2: keys.has('KeyL') || keys.has('KeyC') || touch.skill2,
+      ult: keys.has('KeyU') || keys.has('KeyV') || touch.ult,
+    };
+
+    return [single, emptyInput()];
+  }, []);
+
+  // Global keyboard listeners + focus-loss key clearing
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) {
+        return;
+      }
+      soundEngine.unlock();
+
+      if (e.code === 'KeyM' && !e.repeat) {
+        const nextMuted = !soundEngine.isMuted();
+        soundEngine.setMuted(nextMuted);
+        setMuted(nextMuted);
+        return;
+      }
+
+      if ((e.code === 'Escape' || e.code === 'KeyP') && !e.repeat) {
+        if (modeRef.current !== 'online') {
+          if (screenRef.current === 'playing') {
+            setScreen('paused');
+            return;
+          }
+          if (screenRef.current === 'paused') {
+            setScreen('playing');
+            return;
+          }
+        }
+      }
+
+      if (screenRef.current === 'playing') {
+        if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) {
+          e.preventDefault();
+        }
+      }
+      keysPressedRef.current.add(e.code);
+    };
+
+    const onKeyUp = (e: KeyboardEvent) => {
+      keysPressedRef.current.delete(e.code);
+    };
+
+    const clearInputs = () => {
+      keysPressedRef.current.clear();
+      touchInputRef.current = emptyInput();
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('blur', clearInputs);
+    document.addEventListener('visibilitychange', clearInputs);
+
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('blur', clearInputs);
+      document.removeEventListener('visibilitychange', clearInputs);
+    };
+  }, []);
+
+  // Isolated 60Hz Canvas Simulation & Render Loop (mounted ONCE)
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    let width = window.innerWidth;
+    let height = window.innerHeight;
+
+    const resize = () => {
+      width = window.innerWidth;
+      height = window.innerHeight;
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      canvas.width = Math.round(width * dpr);
+      canvas.height = Math.round(height * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      staticRenderedScreen = null;
+    };
+
+    let staticRenderedScreen: ScreenState | null = null;
+    resize();
+
+    const ro = new ResizeObserver(resize);
+    ro.observe(document.documentElement);
+
+    // Set demo match straight to fighting for living title backdrop
+    demoMatchRef.current.phase = 'fighting';
+    demoMatchRef.current.phaseTimer = 0;
+
+    let rafId = 0;
+    let lastTime = performance.now();
+    let simAccum = 0;
+    const FIXED_DT = 1 / 60;
+    let hudSyncAccum = 0;
+    let onlineSendAccum = 0;
+    let prevPhaseForHud = matchRef.current.phase;
+
+    const loop = (now: number) => {
+      const rawDt = (now - lastTime) / 1000;
+      lastTime = now;
+      const dt = Math.min(Math.max(rawDt, 0), 0.05);
+      const timeSec = now / 1000;
+      const currentScreen = screenRef.current;
+
+      if (currentScreen === 'playing') {
+        staticRenderedScreen = null;
+        const state = matchRef.current;
+
+        if (modeRef.current === 'online') {
+          const [localInput] = readLocalInputs();
+          onlineSendAccum += dt;
+          if (!inputsEqual(localInput, lastSentOnlineInputRef.current) || onlineSendAccum >= 0.032) {
+            onlineSendAccum = 0;
+            lastSentOnlineInputRef.current = { ...localInput };
+            socketRef.current?.send({ type: 'input', input: localInput });
+          }
+          state.shakeTrauma = Math.max(0, state.shakeTrauma - dt * 2.2);
+          particlesRef.current.update(dt);
+        } else {
+          simAccum += dt;
+          let steps = 0;
+          while (simAccum >= FIXED_DT && steps < 4) {
+            simAccum -= FIXED_DT;
+            steps += 1;
+            const [in0, in1Local] = readLocalInputs();
+            const in1 =
+              modeRef.current === 'ai'
+                ? computeBotInput(state, 1, aiBrainRef.current, FIXED_DT)
+                : in1Local;
+
+            const events = stepMatch(state, [in0, in1], FIXED_DT);
+            for (const ev of events) {
+              particlesRef.current.burstFromEvent(ev);
+              soundEngine.playEvent(ev);
+            }
+            particlesRef.current.update(FIXED_DT);
+
+            if (state.phase === 'match_end' && prevPhaseForHud !== 'match_end') {
+              freezeMatchSummary(state);
+              break;
+            }
+          }
+        }
+
+        // Smooth trailing ghost HP bar decay
+        for (let i = 0; i < 2; i++) {
+          const targetHp = state.fighters[i].hp;
+          if (ghostHpRef.current[i] > targetHp) {
+            ghostHpRef.current[i] = Math.max(targetHp, ghostHpRef.current[i] - dt * 28);
+          } else {
+            ghostHpRef.current[i] = targetHp;
+          }
+        }
+
+        renderMatchFrame(ctx, width, height, state, particlesRef.current, timeSec);
+
+        // Throttled HUD updates (~20Hz or on discrete phase transition)
+        hudSyncAccum += dt;
+        if (hudSyncAccum >= 0.05 || state.phase !== prevPhaseForHud) {
+          hudSyncAccum = 0;
+          prevPhaseForHud = state.phase;
+          const [p1Name, p2Name] = getPlayerLabels();
+          setHud(buildHudSnapshot(state, ghostHpRef.current, p1Name, p2Name));
+        }
+      } else if (currentScreen === 'title') {
+        staticRenderedScreen = null;
+        // Living BOSCH TGA sparring stage behind Title screen framed cleanly on the right
+        const demo = demoMatchRef.current;
+        if (demo.phase === 'match_end' || demo.phase === 'round_end') {
+          const idx0 = Math.floor(Math.random() * FIGHTER_ROSTER.length);
+          const idx1 =
+            (idx0 + 1 + Math.floor(Math.random() * (FIGHTER_ROSTER.length - 1))) % FIGHTER_ROSTER.length;
+          const freshDemo = createMatchState(FIGHTER_ROSTER[idx0].id, FIGHTER_ROSTER[idx1].id);
+          freshDemo.phase = 'fighting';
+          demoMatchRef.current = freshDemo;
+        } else {
+          const d0 = computeBotInput(demo, 0, demoBrain0Ref.current, dt);
+          const d1 = computeBotInput(demo, 1, demoBrain1Ref.current, dt);
+          const evs = stepMatch(demo, [d0, d1], dt);
+          for (const ev of evs) {
+            particlesRef.current.burstFromEvent(ev);
+          }
+          particlesRef.current.update(dt);
+        }
+        renderMatchFrame(ctx, width, height, demoMatchRef.current, particlesRef.current, timeSec, {
+          hideCallouts: true,
+          cameraBiasX: width >= 900 ? -160 : 0,
+        });
+      } else if (staticRenderedScreen !== currentScreen) {
+        // Draw one clean static backdrop frame when entering paused/gameover/select/lobby
+        staticRenderedScreen = currentScreen;
+        const targetState =
+          currentScreen === 'paused' || currentScreen === 'gameover'
+            ? matchRef.current
+            : demoMatchRef.current;
+        renderMatchFrame(ctx, width, height, targetState, particlesRef.current, timeSec, {
+          hideCallouts: currentScreen === 'select' || currentScreen === 'lobby',
+        });
+      }
+
+      rafId = requestAnimationFrame(loop);
+    };
+
+    rafId = requestAnimationFrame(loop);
+    return () => {
+      cancelAnimationFrame(rafId);
+      ro.disconnect();
+    };
+  }, [freezeMatchSummary, getPlayerLabels, readLocalInputs]);
+
+  // Handlers
+  const handleToggleMute = useCallback(() => {
+    soundEngine.unlock();
+    const next = !muted;
+    soundEngine.setMuted(next);
+    setMuted(next);
+  }, [muted]);
+
+  const handleStartMatchLocal = useCallback(
+    (chosenP1 = p1Id, chosenP2 = p2Id) => {
+      soundEngine.unlock();
+      soundEngine.playClick();
+      const fresh = createMatchState(chosenP1, chosenP2);
+      matchRef.current = fresh;
+      aiBrainRef.current = createBotBrain();
+      particlesRef.current.clear();
+      ghostHpRef.current = [fresh.fighters[0].maxHp, fresh.fighters[1].maxHp];
+      setEndSummary(null);
+      const [n1, n2] = getPlayerLabels();
+      setHud(buildHudSnapshot(fresh, ghostHpRef.current, n1, n2));
+      setScreen('playing');
+    },
+    [p1Id, p2Id, getPlayerLabels]
+  );
+
+  const handleSelectFighter = useCallback(
+    (id: FighterId) => {
+      soundEngine.unlock();
+      soundEngine.playClick();
+      if (mode === 'online') {
+        socketRef.current?.send({ type: 'select_fighter', fighterId: id });
+        if (onlineSlot === 0) setP1Id(id);
+        else if (onlineSlot === 1) setP2Id(id);
+        return;
+      }
+      if (activePickSlot === 0) setP1Id(id);
+      else setP2Id(id);
+    },
+    [mode, onlineSlot, activePickSlot]
+  );
+
+  const handleRandomize = useCallback(() => {
+    soundEngine.unlock();
+    soundEngine.playClick();
+    const i1 = Math.floor(Math.random() * FIGHTER_ROSTER.length);
+    let i2 = Math.floor(Math.random() * FIGHTER_ROSTER.length);
+    if (i2 === i1) i2 = (i1 + 1) % FIGHTER_ROSTER.length;
+    setP1Id(FIGHTER_ROSTER[i1].id);
+    setP2Id(FIGHTER_ROSTER[i2].id);
+  }, []);
+
+  const handleCreateRoom = useCallback(
+    async (playerName: string) => {
+      soundEngine.unlock();
+      soundEngine.playClick();
+      setLobbyConnecting(true);
+      setLobbyError(null);
+      try {
+        const sock = ensureSocket();
+        await sock.connect();
+        sock.send({ type: 'create_room', playerName });
+      } catch (err) {
+        setLobbyConnecting(false);
+        setLobbyError(err instanceof Error ? err.message : 'Không thể tạo phòng.');
+      }
+    },
+    [ensureSocket]
+  );
+
+  const handleJoinRoom = useCallback(
+    async (code: string, playerName: string) => {
+      soundEngine.unlock();
+      soundEngine.playClick();
+      const cleaned = normalizeRoomCode(code);
+      if (cleaned.length < 4) {
+        setLobbyError('Vui lòng nhập mã phòng hợp lệ (4–6 ký tự).');
+        return;
+      }
+      setLobbyConnecting(true);
+      setLobbyError(null);
+      try {
+        const sock = ensureSocket();
+        await sock.connect();
+        sock.send({ type: 'join_room', code: cleaned, playerName });
+      } catch (err) {
+        setLobbyConnecting(false);
+        setLobbyError(err instanceof Error ? err.message : 'Không thể vào phòng.');
+      }
+    },
+    [ensureSocket]
+  );
+
+  const handleToggleReady = useCallback(() => {
+    soundEngine.unlock();
+    soundEngine.playClick();
+    if (!onlineRoom || onlineSlot === null) return;
+    const currentReady = Boolean(onlineRoom.players[onlineSlot]?.ready);
+    socketRef.current?.send({ type: 'toggle_ready', ready: !currentReady });
+  }, [onlineRoom, onlineSlot]);
+
+  const handleLeaveToTitle = useCallback(() => {
+    soundEngine.playClick();
+    if (modeRef.current === 'online') {
+      socketRef.current?.send({ type: 'leave_room' });
+      socketRef.current?.close();
+      socketRef.current = null;
+      setOnlineRoom(null);
+      setOnlineSlot(null);
+    }
+    setLobbyError(null);
+    setEndSummary(null);
+    setScreen('title');
+  }, []);
+
+  const handleRematch = useCallback(() => {
+    soundEngine.playClick();
+    if (modeRef.current === 'online') {
+      socketRef.current?.send({ type: 'request_rematch' });
+      setEndSummary(null);
+      setScreen('select');
+      return;
+    }
+    handleStartMatchLocal(p1Id, p2Id);
+  }, [handleStartMatchLocal, p1Id, p2Id]);
+
+  const handleTouchInputChange = useCallback((key: keyof InputState, pressed: boolean) => {
+    soundEngine.unlock();
+    touchInputRef.current[key] = pressed;
+  }, []);
+
+  return (
+    <div className="relative w-full h-full overflow-hidden bg-[#0B161B]">
+      {/* Isolated full-viewport game canvas */}
+      <canvas
+        ref={canvasRef}
+        data-testid="game-canvas"
+        className="fixed inset-0 w-full h-full block"
+      />
+
+      {screen === 'title' && (
+        <TitleScreen
+          muted={muted}
+          onToggleMute={handleToggleMute}
+          onStartAI={() => {
+            soundEngine.unlock();
+            soundEngine.playClick();
+            setMode('ai');
+            setActivePickSlot(0);
+            setScreen('select');
+          }}
+          onOpenOnline={() => {
+            soundEngine.unlock();
+            soundEngine.playClick();
+            setMode('online');
+            setLobbyError(null);
+            setScreen('lobby');
+          }}
+          onStartLocal2P={() => {
+            soundEngine.unlock();
+            soundEngine.playClick();
+            setMode('local');
+            setActivePickSlot(0);
+            setScreen('select');
+          }}
+        />
+      )}
+
+      {screen === 'lobby' && (
+        <OnlineLobbyModal
+          initialCode={initialRoomParam}
+          room={onlineRoom}
+          connecting={lobbyConnecting}
+          error={lobbyError}
+          onCreateRoom={handleCreateRoom}
+          onJoinRoom={handleJoinRoom}
+          onBack={handleLeaveToTitle}
+        />
+      )}
+
+      {screen === 'select' && (
+        <RosterSelectScreen
+          mode={mode}
+          p1Id={p1Id}
+          p2Id={p2Id}
+          activePickSlot={activePickSlot}
+          onChangePickSlot={setActivePickSlot}
+          onSelectFighter={handleSelectFighter}
+          onRandomize={handleRandomize}
+          onStartMatch={() => handleStartMatchLocal(p1Id, p2Id)}
+          onBack={handleLeaveToTitle}
+          onlineRoom={onlineRoom}
+          onlineSlot={onlineSlot}
+          onToggleReady={handleToggleReady}
+        />
+      )}
+
+      {(screen === 'playing' || screen === 'paused' || screen === 'gameover') && (
+        <BattleHud
+          hud={hud}
+          mode={mode}
+          controlledSlot={mode === 'online' && onlineSlot !== null ? onlineSlot : 0}
+          roomCode={mode === 'online' && onlineRoom ? onlineRoom.code : null}
+          muted={muted}
+          showTouchControls={showTouchControls}
+          onToggleMute={handleToggleMute}
+          onToggleTouchControls={() => setShowTouchControls((v) => !v)}
+          onPause={() => setScreen('paused')}
+          onTouchInputChange={handleTouchInputChange}
+        />
+      )}
+
+      {screen === 'paused' && (
+        <MatchModal
+          variant="paused"
+          mode={mode}
+          wins={hud.wins}
+          damageDealt={matchRef.current.damageDealt}
+          maxCombo={matchRef.current.maxCombo}
+          p1Name={hud.p1Name}
+          p2Name={hud.p2Name}
+          onResume={() => setScreen('playing')}
+          onRematch={handleRematch}
+          onChangeFighters={() => setScreen('select')}
+          onReturnTitle={handleLeaveToTitle}
+        />
+      )}
+
+      {screen === 'gameover' && endSummary && (
+        <MatchModal
+          variant="gameover"
+          mode={mode}
+          winnerText={endSummary.winnerText}
+          subText={endSummary.subText}
+          wins={endSummary.wins}
+          damageDealt={endSummary.damageDealt}
+          maxCombo={endSummary.maxCombo}
+          p1Name={endSummary.p1Name}
+          p2Name={endSummary.p2Name}
+          onRematch={handleRematch}
+          onChangeFighters={() => setScreen('select')}
+          onReturnTitle={handleLeaveToTitle}
+        />
+      )}
+    </div>
+  );
+}

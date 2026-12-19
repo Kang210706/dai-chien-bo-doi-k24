@@ -1,0 +1,1452 @@
+import { ARENA_WIDTH, GROUND_Y } from './engine.ts';
+import type { ParticlePool } from './particles.ts';
+import { getFighterSpec } from './roster.ts';
+import type { FighterId, FighterState, MatchState, ProjectileState } from './types.ts';
+
+let bgImage: HTMLImageElement | null = null;
+let bgLoaded = false;
+let cachedBgCanvas: HTMLCanvasElement | null = null;
+let cachedBgW = 0;
+let cachedBgH = 0;
+
+export function preloadStageAssets(): void {
+  if (bgImage || typeof Image === 'undefined') return;
+  bgImage = new Image();
+  bgImage.src = '/assets/aistudio/image_c146b0af.png';
+  bgImage.onload = () => {
+    bgLoaded = true;
+    cachedBgW = 0;
+    cachedBgH = 0;
+  };
+}
+
+function ensureCachedBackdrop(viewW: number, viewH: number): HTMLCanvasElement | null {
+  if (typeof document === 'undefined') return null;
+  const padW = Math.ceil(viewW + 140);
+  const padH = Math.ceil(viewH);
+  if (cachedBgCanvas && cachedBgW === padW && cachedBgH === padH) {
+    return cachedBgCanvas;
+  }
+
+  const off = cachedBgCanvas ?? document.createElement('canvas');
+  off.width = padW;
+  off.height = padH;
+  const octx = off.getContext('2d');
+  if (!octx) return null;
+
+  const sky = octx.createLinearGradient(0, 0, 0, padH);
+  sky.addColorStop(0, '#5E8EC9');
+  sky.addColorStop(0.55, '#8DB4E0');
+  sky.addColorStop(0.75, '#42A09B');
+  sky.addColorStop(1, '#2B343E');
+  octx.fillStyle = sky;
+  octx.fillRect(0, 0, padW, padH);
+
+  if (bgLoaded && bgImage && bgImage.naturalWidth > 0) {
+    const imgRatio = bgImage.naturalWidth / bgImage.naturalHeight;
+    const drawH = Math.max(padH * 1.06, padW / imgRatio);
+    const drawW = drawH * imgRatio;
+    const dx = (padW - drawW) * 0.5;
+    const dy = padH - drawH + 14;
+    octx.drawImage(bgImage, dx, dy, drawW, drawH);
+  } else {
+    octx.fillStyle = '#47A39D';
+    octx.fillRect(padW * 0.25, padH * 0.2, padW * 0.5, padH * 0.55);
+    octx.fillStyle = '#F8FAFC';
+    octx.fillRect(padW * 0.3, padH * 0.35, padW * 0.4, padH * 0.4);
+  }
+
+  // Top atmospheric scrim baked once for HUD legibility
+  const topScrim = octx.createLinearGradient(0, 0, 0, padH * 0.26);
+  topScrim.addColorStop(0, 'rgba(9, 19, 25, 0.58)');
+  topScrim.addColorStop(1, 'rgba(9, 19, 25, 0)');
+  octx.fillStyle = topScrim;
+  octx.fillRect(0, 0, padW, padH * 0.26);
+
+  cachedBgCanvas = off;
+  cachedBgW = padW;
+  cachedBgH = padH;
+  return off;
+}
+
+function drawRoundedRect(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  r: number
+): void {
+  const rad = Math.min(r, w / 2, h / 2);
+  ctx.beginPath();
+  ctx.moveTo(x + rad, y);
+  ctx.lineTo(x + w - rad, y);
+  ctx.quadraticCurveTo(x + w, y, x + w, y + rad);
+  ctx.lineTo(x + w, y + h - rad);
+  ctx.quadraticCurveTo(x + w, y + h, x + w - rad, y + h);
+  ctx.lineTo(x + rad, y + h);
+  ctx.quadraticCurveTo(x, y + h, x, y + h - rad);
+  ctx.lineTo(x, y + rad);
+  ctx.quadraticCurveTo(x, y, x + rad, y);
+  ctx.closePath();
+}
+
+function drawStageBackdrop(
+  ctx: CanvasRenderingContext2D,
+  viewW: number,
+  viewH: number,
+  camOffsetX: number,
+  timeSec: number,
+  ultFlashTimer: number,
+  ultFlashColor: string
+): void {
+  const cached = ensureCachedBackdrop(viewW, viewH);
+  if (cached) {
+    const parallaxX = Math.max(-65, Math.min(65, -camOffsetX * 0.14));
+    ctx.drawImage(cached, -70 + parallaxX, 0);
+  } else {
+    ctx.fillStyle = '#2B343E';
+    ctx.fillRect(0, 0, viewW, viewH);
+  }
+
+  // Subtle floating sunlit dust motes for living stage
+  ctx.save();
+  ctx.fillStyle = 'rgba(255, 255, 240, 0.28)';
+  for (let i = 0; i < 10; i++) {
+    const px = ((i * 193 + timeSec * (14 + (i % 4) * 5)) % (viewW + 40)) - 20;
+    const py = viewH * 0.18 + ((i * 89) % (viewH * 0.55)) + Math.sin(timeSec * 1.4 + i) * 7;
+    ctx.beginPath();
+    ctx.arc(px, py, 1.8 + (i % 3) * 0.7, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+
+  // Ultimate dramatic darkening & speed lines
+  if (ultFlashTimer > 0) {
+    ctx.save();
+    ctx.fillStyle = `rgba(8, 12, 20, ${Math.min(0.62, ultFlashTimer * 0.9)})`;
+    ctx.fillRect(0, 0, viewW, viewH);
+    ctx.strokeStyle = ultFlashColor;
+    ctx.globalAlpha = Math.min(0.55, ultFlashTimer);
+    ctx.lineWidth = 5;
+    for (let i = 0; i < 8; i++) {
+      const y = (i / 8) * viewH + ((timeSec * 900) % 90);
+      ctx.beginPath();
+      ctx.moveTo(0, y);
+      ctx.lineTo(viewW, y - 30);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+}
+
+function drawArenaFloor(ctx: CanvasRenderingContext2D): void {
+  // Grounded dark asphalt courtyard overlay aligned with BOSCH TGA foreground road
+  const floorGrad = ctx.createLinearGradient(0, GROUND_Y - 14, 0, GROUND_Y + 180);
+  floorGrad.addColorStop(0, 'rgba(25, 34, 42, 0.35)');
+  floorGrad.addColorStop(0.18, 'rgba(24, 32, 40, 0.82)');
+  floorGrad.addColorStop(1, 'rgba(13, 20, 26, 0.96)');
+  ctx.fillStyle = floorGrad;
+  ctx.fillRect(-160, GROUND_Y - 14, ARENA_WIDTH + 320, 220);
+
+  // Subtle BOSCH teal curb highlight, corner beacons & road dashed line
+  ctx.fillStyle = 'rgba(69, 163, 157, 0.72)';
+  ctx.fillRect(40, GROUND_Y - 3, ARENA_WIDTH - 80, 3.5);
+
+  // Subtle corner arena boundary pylons
+  [68, ARENA_WIDTH - 68].forEach((px) => {
+    ctx.fillStyle = '#0F172A';
+    ctx.fillRect(px - 6, GROUND_Y - 46, 12, 46);
+    ctx.fillStyle = '#38BDF8';
+    ctx.fillRect(px - 3, GROUND_Y - 40, 6, 12);
+    ctx.fillStyle = 'rgba(56, 189, 248, 0.22)';
+    ctx.beginPath();
+    ctx.arc(px, GROUND_Y - 34, 18, 0, Math.PI * 2);
+    ctx.fill();
+  });
+
+  ctx.strokeStyle = 'rgba(241, 245, 249, 0.35)';
+  ctx.lineWidth = 4;
+  ctx.setLineDash([34, 28]);
+  ctx.beginPath();
+  ctx.moveTo(70, GROUND_Y + 26);
+  ctx.lineTo(ARENA_WIDTH - 70, GROUND_Y + 26);
+  ctx.stroke();
+  ctx.setLineDash([]);
+}
+
+function drawBoschPoloTorso(
+  ctx: CanvasRenderingContext2D,
+  torsoW: number,
+  torsoH: number,
+  isChubby: boolean,
+  isMuscular: boolean
+): void {
+  const halfW = torsoW / 2;
+
+  // Lower grey polo body (matching reference image 2)
+  ctx.fillStyle = '#B8BCC4';
+  ctx.strokeStyle = '#1E293B';
+  ctx.lineWidth = 2.6;
+  ctx.beginPath();
+  if (isChubby) {
+    ctx.ellipse(0, -torsoH * 0.45, halfW * 1.18, torsoH * 0.56, 0, 0, Math.PI * 2);
+  } else {
+    drawRoundedRect(ctx, -halfW, -torsoH, torsoW, torsoH, isMuscular ? 10 : 8);
+  }
+  ctx.fill();
+  ctx.stroke();
+
+  // Crisp white upper chest yoke (signature BOSCH TGA polo detail from image 2!)
+  ctx.save();
+  ctx.beginPath();
+  if (isChubby) {
+    ctx.ellipse(0, -torsoH * 0.45, halfW * 1.15, torsoH * 0.54, 0, 0, Math.PI * 2);
+  } else {
+    drawRoundedRect(ctx, -halfW + 1, -torsoH + 1, torsoW - 2, torsoH - 2, 7);
+  }
+  ctx.clip();
+
+  ctx.fillStyle = '#F8FAFC';
+  ctx.fillRect(-halfW * 1.3, -torsoH - 4, torsoW * 1.3, torsoH * 0.44);
+
+  // Seam divider line between white yoke and grey body
+  ctx.strokeStyle = '#94A3B8';
+  ctx.lineWidth = 1.4;
+  ctx.beginPath();
+  ctx.moveTo(-halfW * 1.2, -torsoH * 0.57);
+  ctx.lineTo(halfW * 1.2, -torsoH * 0.57);
+  ctx.stroke();
+
+  // Grey polo collar & button placket
+  ctx.fillStyle = '#CBD0D8';
+  ctx.fillRect(-5, -torsoH, 10, torsoH * 0.4);
+  ctx.fillStyle = '#FFFFFF';
+  ctx.beginPath();
+  ctx.arc(0, -torsoH + 10, 1.7, 0, Math.PI * 2);
+  ctx.arc(0, -torsoH + 18, 1.7, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Signature Red BOSCH logo + grey circular emblem on left chest
+  ctx.fillStyle = '#94A3B8';
+  ctx.beginPath();
+  ctx.arc(7, -torsoH * 0.72, 3.2, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#DC2626';
+  ctx.font = '800 6.5px "Barlow Condensed", sans-serif';
+  ctx.textAlign = 'left';
+  ctx.fillText('BOSCH', 11.5, -torsoH * 0.68);
+  ctx.restore();
+
+  // Polo collar flaps
+  ctx.fillStyle = '#C7CBD3';
+  ctx.strokeStyle = '#1E293B';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(-12, -torsoH - 2);
+  ctx.lineTo(-2, -torsoH + 7);
+  ctx.lineTo(-14, -torsoH + 9);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(12, -torsoH - 2);
+  ctx.lineTo(2, -torsoH + 7);
+  ctx.lineTo(14, -torsoH + 9);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+}
+
+function drawFighterBody(
+  ctx: CanvasRenderingContext2D,
+  fighterId: FighterId,
+  opts: {
+    facing: 1 | -1;
+    action: FighterState['action'];
+    specialForm: FighterState['specialForm'];
+    walkCycle: number;
+    timeSec: number;
+    hitFlash: boolean;
+    armor: boolean;
+    reflect: boolean;
+    speedBuff: boolean;
+    confuse: boolean;
+    slow: boolean;
+    squashX: number;
+    squashY: number;
+    actionProgress: number;
+  }
+): void {
+  const spec = getFighterSpec(fighterId);
+  const scale = spec.heightScale;
+
+  ctx.save();
+  ctx.scale(opts.facing * opts.squashX * scale, opts.squashY * scale);
+
+  // Special Tire Transform for Bủ Ngao!
+  if (opts.specialForm === 'tire') {
+    const spin = opts.timeSec * 22;
+    ctx.save();
+    ctx.translate(0, -44);
+    ctx.rotate(spin);
+    // Outer black rubber tire
+    ctx.fillStyle = '#18181B';
+    ctx.strokeStyle = '#09090B';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.arc(0, 0, 44, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Rubber tread notches
+    ctx.fillStyle = '#27272A';
+    for (let i = 0; i < 12; i++) {
+      const a = (i * Math.PI * 2) / 12;
+      ctx.save();
+      ctx.rotate(a);
+      ctx.fillRect(39, -5, 7, 10);
+      ctx.restore();
+    }
+
+    // Alloy rim
+    ctx.fillStyle = '#CBD5E1';
+    ctx.beginPath();
+    ctx.arc(0, 0, 22, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#334155';
+    ctx.lineWidth = 3;
+    for (let i = 0; i < 5; i++) {
+      const a = (i * Math.PI * 2) / 5;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(Math.cos(a) * 20, Math.sin(a) * 20);
+      ctx.stroke();
+    }
+    ctx.fillStyle = '#DC2626';
+    ctx.beginPath();
+    ctx.arc(0, 0, 6, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+    ctx.restore();
+    return;
+  }
+
+  // Aura effects (Armor, Yoga Reflect, Speed Buff)
+  if (opts.reflect) {
+    ctx.save();
+    ctx.strokeStyle = '#2DD4BF';
+    ctx.fillStyle = 'rgba(45, 212, 191, 0.18)';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.arc(0, -64, 62 + Math.sin(opts.timeSec * 10) * 4, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    // Lotus petals underneath Lầy
+    ctx.fillStyle = '#F472B6';
+    for (let i = -2; i <= 2; i++) {
+      ctx.beginPath();
+      ctx.ellipse(i * 15, -6, 12, 6, i * 0.25, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  } else if (opts.armor) {
+    ctx.save();
+    ctx.strokeStyle = '#FBBF24';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.ellipse(0, -64, 48, 66, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  if (opts.speedBuff) {
+    ctx.save();
+    ctx.strokeStyle = 'rgba(56, 189, 248, 0.7)';
+    ctx.lineWidth = 3;
+    for (let i = 0; i < 3; i++) {
+      const y = -20 - i * 32;
+      ctx.beginPath();
+      ctx.moveTo(-26, y);
+      ctx.lineTo(-68 - Math.sin(opts.timeSec * 25 + i) * 16, y);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  // Body tilt & bobbing
+  let bodyTilt = 0;
+  let bobY = Math.sin(opts.timeSec * 5.2) * 2.2;
+  if (opts.action === 'walk') {
+    bodyTilt = 0.08;
+    bobY = Math.abs(Math.sin(opts.walkCycle * 1.4)) * -5;
+  } else if (opts.action === 'dash' || opts.specialForm === 'sprint') {
+    bodyTilt = 0.24;
+  } else if (opts.action === 'hurt') {
+    bodyTilt = -0.26;
+  } else if (opts.action === 'ko') {
+    bodyTilt = -1.45;
+  } else if (opts.action === 'attack' || opts.action === 'skill1') {
+    bodyTilt = 0.16;
+  } else if (opts.specialForm === 'aerobics') {
+    bodyTilt = Math.sin(opts.timeSec * 24) * 0.22;
+    bobY = -Math.abs(Math.sin(opts.timeSec * 18)) * 10;
+  }
+
+  ctx.translate(0, bobY);
+  if (opts.action === 'ko') {
+    ctx.translate(-12, -24);
+  }
+  ctx.rotate(bodyTilt);
+
+  const isChubby = spec.build === 'chubby';
+  const isMuscular = spec.build === 'muscular';
+  const isGrandpa = opts.specialForm === 'grandpa';
+  const isYoga = opts.specialForm === 'yoga';
+  const torsoW = isChubby ? 50 : isMuscular ? 46 : 36;
+  const torsoH = isChubby ? 48 : 46;
+  const hipY = -44;
+
+  // Legs & Shoes
+  const stride =
+    opts.action === 'walk'
+      ? Math.sin(opts.walkCycle * 1.4) * 18
+      : opts.specialForm === 'sprint'
+        ? Math.sin(opts.timeSec * 28) * 24
+        : opts.action === 'jump'
+          ? 11
+          : 4;
+
+  const drawLeg = (offsetX: number, swingX: number, liftY: number) => {
+    ctx.strokeStyle = '#1E293B';
+    ctx.lineWidth = isChubby ? 13 : isMuscular ? 12 : 10.5;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(offsetX, hipY);
+    ctx.lineTo(offsetX + swingX, -10 - liftY);
+    ctx.stroke();
+
+    // Shoes
+    const footX = offsetX + swingX;
+    const footY = -6 - liftY;
+    if (fighterId === 'chanh_tho') {
+      // Signature White Adizero Evo SL Running Shoes!
+      ctx.fillStyle = '#FFFFFF';
+      ctx.strokeStyle = '#0F172A';
+      ctx.lineWidth = 2.2;
+      drawRoundedRect(ctx, footX - 10, footY - 8, 28, 13, 6);
+      ctx.fill();
+      ctx.stroke();
+      // Sleek 3 black diagonal Adidas stripes
+      ctx.strokeStyle = '#0F172A';
+      ctx.lineWidth = 2;
+      for (let s = 0; s < 3; s++) {
+        ctx.beginPath();
+        ctx.moveTo(footX - 1 + s * 4.5, footY - 6);
+        ctx.lineTo(footX + 3 + s * 4.5, footY + 2);
+        ctx.stroke();
+      }
+      // Subtle cyan Lightstrike sole glow
+      ctx.fillStyle = '#38BDF8';
+      ctx.fillRect(footX - 8, footY + 3, 24, 2.5);
+    } else {
+      ctx.fillStyle = '#111827';
+      ctx.strokeStyle = '#0F172A';
+      ctx.lineWidth = 2;
+      drawRoundedRect(ctx, footX - 8, footY - 6, 21, 10, 4);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#E2E8F0';
+      ctx.fillRect(footX - 7, footY + 2, 19, 2);
+    }
+  };
+
+  if (isYoga) {
+    // Cross-legged lotus pose!
+    ctx.strokeStyle = '#1E293B';
+    ctx.lineWidth = 11;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(-8, hipY);
+    ctx.quadraticCurveTo(-28, hipY + 12, 10, hipY + 16);
+    ctx.moveTo(8, hipY);
+    ctx.quadraticCurveTo(28, hipY + 12, -10, hipY + 16);
+    ctx.stroke();
+  } else {
+    drawLeg(-7, -stride, opts.action === 'jump' ? 8 : Math.max(0, -stride * 0.25));
+    drawLeg(7, stride, opts.action === 'jump' ? 4 : Math.max(0, stride * 0.25));
+  }
+
+  // Back Arm
+  const punchReach =
+    opts.action === 'attack' || opts.action === 'skill1'
+      ? Math.sin(opts.actionProgress * Math.PI) * 28
+      : 0;
+
+  ctx.save();
+  ctx.translate(-torsoW * 0.36, hipY - torsoH + 10);
+  // Grey polo sleeve
+  ctx.fillStyle = '#AEB3BC';
+  ctx.strokeStyle = '#1E293B';
+  ctx.lineWidth = 2.2;
+  drawRoundedRect(ctx, -8, -4, 15, 16, 5);
+  ctx.fill();
+  ctx.stroke();
+  // Skin arm
+  ctx.strokeStyle = '#F5CBA7';
+  ctx.lineWidth = isMuscular ? 14 : isChubby ? 11 : 8.5;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(0, 8);
+  if (opts.specialForm === 'flex') {
+    ctx.lineTo(-18, 2);
+    ctx.lineTo(-14, -18);
+  } else if (isYoga) {
+    ctx.lineTo(-22, 22);
+  } else if (opts.specialForm === 'aerobics') {
+    ctx.lineTo(-24, -16);
+  } else {
+    ctx.lineTo(-10 - punchReach * 0.3, 24);
+  }
+  ctx.stroke();
+  ctx.restore();
+
+  // BOSCH TGA Uniform Polo Torso
+  ctx.save();
+  ctx.translate(0, hipY + 3);
+  drawBoschPoloTorso(ctx, torsoW, torsoH, isChubby, isMuscular);
+  ctx.restore();
+
+  // Head & Neck
+  const headY = hipY - torsoH - 18;
+  ctx.fillStyle = '#F5CBA7';
+  ctx.fillRect(-5, headY + 12, 10, 9);
+
+  // Female Ponytail behind head for Chí Nho
+  if (spec.hairStyle === 'ponytail') {
+    ctx.fillStyle = spec.hairColor;
+    ctx.strokeStyle = '#0F172A';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(-14, headY - 4);
+    ctx.quadraticCurveTo(-34, headY - 2 + Math.sin(opts.timeSec * 8) * 4, -28, headY + 22);
+    ctx.quadraticCurveTo(-18, headY + 12, -12, headY + 2);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  }
+
+  // Head circle
+  ctx.fillStyle = '#FAD3B2';
+  ctx.strokeStyle = '#1E293B';
+  ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  ctx.ellipse(0, headY, isChubby ? 21 : 18, 19, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  // Hair (distinct layered silhouettes for all 10 fighters!)
+  ctx.save();
+  ctx.fillStyle = isGrandpa ? '#E5E7EB' : spec.hairColor;
+  ctx.strokeStyle = '#0F172A';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  if (spec.hairStyle === 'spiky' || spec.hairStyle === 'crest') {
+    ctx.arc(0, headY - 4, isChubby ? 21 : 18.8, Math.PI * 0.96, Math.PI * 1.98);
+    ctx.lineTo(20, headY - 12);
+    ctx.lineTo(13, headY - 26);
+    ctx.lineTo(5, headY - 19);
+    ctx.lineTo(-2, headY - 31);
+    ctx.lineTo(-10, headY - 19);
+    ctx.lineTo(-17, headY - 25);
+    ctx.lineTo(-21, headY - 9);
+  } else if (spec.hairStyle === 'runner') {
+    ctx.arc(0, headY - 4, 18.8, Math.PI * 1.0, Math.PI * 2.0);
+    ctx.lineTo(20, headY - 14);
+    ctx.lineTo(6, headY - 26);
+    ctx.lineTo(-14, headY - 22);
+    ctx.lineTo(-22, headY - 10);
+  } else if (spec.hairStyle === 'slick') {
+    ctx.moveTo(-20, headY - 4);
+    ctx.quadraticCurveTo(-18, headY - 26, 6, headY - 28);
+    ctx.quadraticCurveTo(24, headY - 26, 20, headY - 8);
+    ctx.lineTo(8, headY - 12);
+    ctx.lineTo(-14, headY - 10);
+  } else if (spec.hairStyle === 'curtain') {
+    ctx.arc(0, headY - 4, 19.2, Math.PI * 0.92, Math.PI * 2.08);
+    ctx.lineTo(16, headY - 5);
+    ctx.quadraticCurveTo(8, headY - 14, 2, headY - 6);
+    ctx.quadraticCurveTo(-6, headY - 14, -18, headY - 3);
+  } else if (spec.hairStyle === 'fluffy') {
+    ctx.arc(-8, headY - 12, 12, 0, Math.PI * 2);
+    ctx.arc(4, headY - 16, 13, 0, Math.PI * 2);
+    ctx.arc(14, headY - 10, 10, 0, Math.PI * 2);
+  } else {
+    ctx.arc(0, headY - 4, isChubby ? 21.5 : 19, Math.PI * 0.98, Math.PI * 2.02);
+    ctx.lineTo(14, headY - 14);
+    ctx.lineTo(-14, headY - 12);
+  }
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // Subtle hair specular highlight arc
+  ctx.strokeStyle = 'rgba(255,255,255,0.28)';
+  ctx.lineWidth = 2.4;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.arc(0, headY - 6, 12, Math.PI * 1.25, Math.PI * 1.65);
+  ctx.stroke();
+  ctx.restore();
+
+  // Signature headbands / ribbons / badges per fighter
+  if (fighterId === 'chanh_tho') {
+    ctx.fillStyle = '#0284C7';
+    ctx.fillRect(-19, headY - 12, 38, 5);
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(-19, headY - 10, 38, 1.5);
+  } else if (fighterId === 'than_lan') {
+    ctx.fillStyle = '#EA580C';
+    ctx.fillRect(-19, headY - 11, 38, 5.5);
+    ctx.fillStyle = '#FDE047';
+    ctx.beginPath();
+    ctx.arc(10, headY - 8.5, 2.5, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (fighterId === 'chi_nho') {
+    // Rose bow tie at ponytail base
+    ctx.fillStyle = '#E11D48';
+    ctx.beginPath();
+    ctx.arc(-14, headY - 4, 4.5, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (fighterId === 'lay' && (opts.specialForm === 'aerobics' || opts.action === 'ult')) {
+    ctx.fillStyle = '#EC4899';
+    ctx.fillRect(-20, headY - 11, 40, 6);
+    ctx.fillStyle = '#2DD4BF';
+    ctx.fillRect(-20, headY - 8, 40, 2.5);
+  } else if (fighterId === 'lay') {
+    ctx.fillStyle = '#0D9488';
+    ctx.fillRect(-20, headY - 11, 40, 4.5);
+  }
+
+  // Expressive Eyes, Highlights & Eyebrows
+  const isBlinking = opts.action === 'idle' && Math.sin(opts.timeSec * 1.9 + (spec.heightCm % 7)) > 0.96;
+  ctx.fillStyle = '#0F172A';
+  if (opts.action === 'ko') {
+    ctx.strokeStyle = '#0F172A';
+    ctx.lineWidth = 2.4;
+    [3.5, 13].forEach((ex) => {
+      ctx.beginPath();
+      ctx.moveTo(ex - 3.5, headY - 3.5);
+      ctx.lineTo(ex + 3.5, headY + 3.5);
+      ctx.moveTo(ex + 3.5, headY - 3.5);
+      ctx.lineTo(ex - 3.5, headY + 3.5);
+      ctx.stroke();
+    });
+  } else if (isYoga || isBlinking) {
+    ctx.strokeStyle = '#0F172A';
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.arc(4, headY - 1, 3.2, 0.1, Math.PI - 0.1);
+    ctx.arc(13.5, headY - 1, 3.2, 0.1, Math.PI - 0.1);
+    ctx.stroke();
+  } else {
+    // Crisp eye whites + dark iris + sparkle highlight
+    [4, 13.5].forEach((ex) => {
+      ctx.fillStyle = '#FFFFFF';
+      ctx.beginPath();
+      ctx.ellipse(ex, headY - 1, 3.2, 3.6, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#0F172A';
+      ctx.beginPath();
+      ctx.arc(ex + 0.7, headY - 1, 2.1, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#FFFFFF';
+      ctx.beginPath();
+      ctx.arc(ex + 1.3, headY - 2.1, 0.9, 0, Math.PI * 2);
+      ctx.fill();
+    });
+
+    // Dynamic Eyebrows matching combat state
+    ctx.strokeStyle = isGrandpa ? '#CBD5E1' : '#0F172A';
+    ctx.lineWidth = 2.2;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    if (opts.action === 'attack' || opts.action === 'skill1' || opts.action === 'ult') {
+      ctx.moveTo(0.5, headY - 7.5);
+      ctx.lineTo(7, headY - 5);
+      ctx.moveTo(17, headY - 7.5);
+      ctx.lineTo(10.5, headY - 5);
+    } else if (opts.action === 'hurt') {
+      ctx.moveTo(0.5, headY - 5.5);
+      ctx.lineTo(7, headY - 7.5);
+      ctx.moveTo(17, headY - 5.5);
+      ctx.lineTo(10.5, headY - 7.5);
+    } else {
+      ctx.moveTo(1, headY - 6.2);
+      ctx.lineTo(7, headY - 6.2);
+      ctx.moveTo(10.5, headY - 6.2);
+      ctx.lineTo(16.5, headY - 6.2);
+    }
+    ctx.stroke();
+  }
+
+  // Subtle rosy cheek blush for Chí Nho & O Chán
+  if (fighterId === 'chi_nho' || fighterId === 'o_chan') {
+    ctx.fillStyle = 'rgba(244, 63, 94, 0.35)';
+    ctx.beginPath();
+    ctx.ellipse(-1, headY + 4, 3.2, 1.8, 0, 0, Math.PI * 2);
+    ctx.ellipse(16, headY + 4, 3.2, 1.8, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Glasses for Bố Khang, James Jesp, O Chán, Lầy (and Grandpa Đạt Mít!)
+  if (spec.hasGlasses || isGrandpa) {
+    ctx.strokeStyle = isGrandpa ? '#92400E' : '#0F172A';
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.28)';
+    ctx.lineWidth = 1.9;
+    if (fighterId === 'o_chan' || isGrandpa) {
+      ctx.beginPath();
+      ctx.arc(4, headY - 1, 4.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(13.5, headY - 1, 4.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    } else {
+      ctx.strokeRect(-0.5, headY - 5, 8.5, 7);
+      ctx.strokeRect(9.5, headY - 5, 8.5, 7);
+    }
+    ctx.beginPath();
+    ctx.moveTo(8, headY - 1);
+    ctx.lineTo(9.5, headY - 1);
+    ctx.stroke();
+  }
+
+  // Grandpa White Beard for Đạt Mít!
+  if (isGrandpa) {
+    ctx.fillStyle = '#F8FAFC';
+    ctx.strokeStyle = '#94A3B8';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(-2, headY + 6);
+    ctx.quadraticCurveTo(8, headY + 26, 17, headY + 7);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  } else {
+    // Expressive Mouth
+    ctx.strokeStyle = '#7C2D12';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    if (opts.action === 'hurt' || opts.action === 'ko') {
+      ctx.arc(9, headY + 9, 4, 0, Math.PI * 2);
+    } else if (opts.action === 'attack' || opts.action === 'skill1' || opts.action === 'ult') {
+      ctx.fillStyle = '#991B1B';
+      ctx.ellipse(9, headY + 8, 5, 3.8, 0, 0, Math.PI * 2);
+      ctx.fill();
+    } else {
+      ctx.arc(8, headY + 6, 4.5, 0.15, Math.PI * 0.85);
+    }
+    ctx.stroke();
+  }
+
+  // Front Arm + Signature Props (Scissors for Chí Nho, Microphone for Bố Khang, Cane for Grandpa Đạt Mít!)
+  ctx.save();
+  ctx.translate(torsoW * 0.3, hipY - torsoH + 10);
+  // Grey polo sleeve
+  ctx.fillStyle = '#C2C6CE';
+  ctx.strokeStyle = '#1E293B';
+  ctx.lineWidth = 2.2;
+  drawRoundedRect(ctx, -6, -4, 16, 16, 5);
+  ctx.fill();
+  ctx.stroke();
+
+  const handX =
+    opts.specialForm === 'flex'
+      ? 24
+      : isYoga
+        ? 22
+        : opts.action === 'block'
+          ? 16
+          : opts.specialForm === 'aerobics'
+            ? 24
+            : 14 + punchReach;
+  const handY =
+    opts.specialForm === 'flex'
+      ? -18
+      : isYoga
+        ? 20
+        : opts.action === 'block'
+          ? -4
+          : opts.specialForm === 'aerobics'
+            ? -18
+            : 12 - punchReach * 0.25;
+
+  // Muscular bicep bump for Chí Nho!
+  if (isMuscular) {
+    ctx.fillStyle = '#F5CBA7';
+    ctx.strokeStyle = '#1E293B';
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.ellipse(handX * 0.45, handY * 0.45 - 3, 12, 9, -0.3, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+  }
+
+  ctx.strokeStyle = '#F5CBA7';
+  ctx.lineWidth = isMuscular ? 14 : isChubby ? 11.5 : 9;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(2, 8);
+  ctx.lineTo(handX, handY);
+  ctx.stroke();
+
+  // Signature Held Props!
+  if (fighterId === 'chi_nho') {
+    // Gleaming Giant Scissors always held by Chí Nho!
+    const snipAngle =
+      opts.action === 'attack' || opts.action === 'skill1' || opts.action === 'ult'
+        ? Math.abs(Math.sin(opts.timeSec * 28)) * 0.42
+        : 0.14;
+    ctx.save();
+    ctx.translate(handX + 4, handY);
+    // Top blade
+    ctx.save();
+    ctx.rotate(-snipAngle);
+    ctx.fillStyle = '#E2E8F0';
+    ctx.strokeStyle = '#0F172A';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(0, -3);
+    ctx.lineTo(36, -6);
+    ctx.lineTo(42, 0);
+    ctx.lineTo(0, 2);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+    // Bottom blade
+    ctx.save();
+    ctx.rotate(snipAngle);
+    ctx.fillStyle = '#CBD5E1';
+    ctx.strokeStyle = '#0F172A';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(0, -2);
+    ctx.lineTo(42, 0);
+    ctx.lineTo(36, 6);
+    ctx.lineTo(0, 3);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+    // Red ergonomic handles
+    ctx.strokeStyle = '#E11D48';
+    ctx.lineWidth = 3.2;
+    ctx.beginPath();
+    ctx.arc(-6, -6, 5.5, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(-6, 6, 5.5, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  } else if (fighterId === 'bo_khang') {
+    // Chrome Stage Microphone always held by Bố Khang!
+    ctx.save();
+    ctx.translate(handX + 2, handY);
+    ctx.rotate(-0.45);
+    ctx.fillStyle = '#1E293B';
+    ctx.fillRect(-3, -6, 6, 20);
+    ctx.fillStyle = '#CBD5E1';
+    ctx.strokeStyle = '#0F172A';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(0, -10, 7.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.strokeStyle = '#64748B';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(-6, -10);
+    ctx.lineTo(6, -10);
+    ctx.stroke();
+    ctx.restore();
+  } else if (isGrandpa) {
+    // Wooden Grandpa Cane for Đạt Mít!
+    ctx.save();
+    ctx.translate(handX + 4, handY);
+    ctx.strokeStyle = '#78350F';
+    ctx.lineWidth = 5;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(14, 42);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(-4, 0, 7, Math.PI, 0);
+    ctx.stroke();
+    ctx.restore();
+  } else if (fighterId === 'james_jesp') {
+    // Purple slick megaphone / hype prop for James Jesp
+    ctx.save();
+    ctx.translate(handX + 2, handY);
+    ctx.rotate(-0.2);
+    ctx.fillStyle = '#7C3AED';
+    ctx.strokeStyle = '#0F172A';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(-2, -3);
+    ctx.lineTo(18, -11);
+    ctx.lineTo(18, 9);
+    ctx.lineTo(-2, 3);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  } else if (fighterId === 'thu_nginh') {
+    // Rising neon green comic stink wisps around Thụ Nginh
+    ctx.save();
+    ctx.strokeStyle = '#84CC16';
+    ctx.lineWidth = 2.4;
+    ctx.lineCap = 'round';
+    const w = Math.sin(opts.timeSec * 6) * 4;
+    ctx.beginPath();
+    ctx.moveTo(handX - 18, handY + 28);
+    ctx.quadraticCurveTo(handX - 12 + w, handY + 14, handX - 20, handY + 2);
+    ctx.stroke();
+    ctx.restore();
+  } else if (fighterId === 'bu_ngao') {
+    // Heavy black biker glove with steel knuckle studs
+    ctx.fillStyle = '#1E293B';
+    ctx.strokeStyle = '#94A3B8';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(handX + 2, handY, 7.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+  } else if (fighterId === 'than_lan') {
+    // Glowing mini spark-bomb emblem in hand
+    ctx.save();
+    ctx.fillStyle = '#18181B';
+    ctx.strokeStyle = '#F97316';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(handX + 4, handY, 7, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#FEF08A';
+    ctx.beginPath();
+    ctx.arc(handX + 8, handY - 8, 3.2 + Math.sin(opts.timeSec * 24) * 1.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  } else if (fighterId === 'o_chan') {
+    // Floating charm heart whistle aura
+    ctx.fillStyle = '#EC4899';
+    ctx.font = '800 15px sans-serif';
+    ctx.fillText('♥', handX + 5, handY - 4 + Math.sin(opts.timeSec * 7) * 3);
+  } else if (fighterId === 'chanh_tho') {
+    // Sporty cyan wrist sweatband
+    ctx.fillStyle = '#0284C7';
+    ctx.fillRect(handX - 7, handY - 4, 8, 8);
+  } else if (fighterId === 'lay') {
+    // Teal/pink yoga wristband
+    ctx.fillStyle = '#14B8A6';
+    ctx.fillRect(handX - 7, handY - 4, 8, 8);
+  }
+
+  ctx.restore();
+
+  // Confuse swirling stars above head (from James Jesp's lies)
+  if (opts.confuse) {
+    ctx.save();
+    ctx.fillStyle = '#C084FC';
+    ctx.font = '700 15px sans-serif';
+    ctx.textAlign = 'center';
+    const ox = Math.cos(opts.timeSec * 8) * 18;
+    ctx.fillText('★ ? ★', ox, headY - 28);
+    ctx.restore();
+  }
+
+  // Slow stink green tint ring (from Thụ Nginh's fart cloud)
+  if (opts.slow) {
+    ctx.save();
+    ctx.strokeStyle = '#A3E635';
+    ctx.lineWidth = 2.5;
+    ctx.setLineDash([6, 4]);
+    ctx.beginPath();
+    ctx.arc(0, headY - 22, 16, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // Crisp Hit Flash glow (no expensive source-atop composite stall!)
+  if (opts.hitFlash) {
+    ctx.save();
+    ctx.globalAlpha = 0.55;
+    ctx.fillStyle = '#FFFFFF';
+    ctx.beginPath();
+    ctx.ellipse(0, -68, 42, 62, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  ctx.restore();
+}
+
+function drawProjectile(ctx: CanvasRenderingContext2D, p: ProjectileState, timeSec: number): void {
+  ctx.save();
+  ctx.translate(p.x, p.y);
+  const dir = p.vx >= 0 ? 1 : -1;
+
+  switch (p.kind) {
+    case 'fart_cloud':
+    case 'fart_tsunami': {
+      const pulse = 1 + Math.sin(timeSec * 8 + p.id) * 0.08;
+      ctx.scale(pulse, pulse);
+      ctx.globalAlpha = Math.min(0.86, Math.max(0.25, p.ttl / 1.2));
+      ctx.fillStyle = p.color;
+      for (let i = 0; i < 5; i++) {
+        const a = (i * Math.PI * 2) / 5 + timeSec * 1.4;
+        ctx.beginPath();
+        ctx.arc(Math.cos(a) * p.radius * 0.4, Math.sin(a) * p.radius * 0.28, p.radius * 0.56, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.fillStyle = p.secondaryColor ?? '#D9F99D';
+      ctx.beginPath();
+      ctx.arc(0, -6, p.radius * 0.45, 0, Math.PI * 2);
+      ctx.fill();
+      // Wavy stink lines
+      ctx.strokeStyle = '#365314';
+      ctx.lineWidth = 2.5;
+      for (let i = -1; i <= 1; i++) {
+        ctx.beginPath();
+        ctx.moveTo(i * 18, -p.radius * 0.55);
+        ctx.quadraticCurveTo(i * 18 + 8, -p.radius * 0.85, i * 18 - 4, -p.radius * 1.15);
+        ctx.stroke();
+      }
+      if (p.label) {
+        ctx.fillStyle = '#FFFFFF';
+        ctx.font = '800 16px "Barlow Condensed", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(p.label, 0, 5);
+      }
+      break;
+    }
+    case 'scissor_wave':
+    case 'mega_scissor': {
+      ctx.scale(dir, 1);
+      ctx.strokeStyle = p.color;
+      ctx.lineWidth = p.kind === 'mega_scissor' ? 12 : 6;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(-p.radius * 0.6, -p.radius * 0.7);
+      ctx.lineTo(p.radius * 0.7, p.radius * 0.7);
+      ctx.moveTo(-p.radius * 0.6, p.radius * 0.7);
+      ctx.lineTo(p.radius * 0.7, -p.radius * 0.7);
+      ctx.stroke();
+      ctx.strokeStyle = '#FFFFFF';
+      ctx.lineWidth = p.kind === 'mega_scissor' ? 5 : 2.5;
+      ctx.stroke();
+      break;
+    }
+    case 'wind_gust': {
+      ctx.scale(dir, 1);
+      ctx.strokeStyle = '#FFFFFF';
+      ctx.lineWidth = 4;
+      for (let i = -1; i <= 1; i++) {
+        ctx.beginPath();
+        ctx.arc(0, i * 12, p.radius * 0.8, -0.8, 0.8);
+        ctx.stroke();
+      }
+      ctx.strokeStyle = '#38BDF8';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.moveTo(-p.radius, 0);
+      ctx.lineTo(p.radius * 0.8, 0);
+      ctx.stroke();
+      break;
+    }
+    case 'music_note': {
+      ctx.fillStyle = p.color;
+      ctx.strokeStyle = '#1E293B';
+      ctx.lineWidth = 3;
+      ctx.font = '900 38px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.strokeText(p.label ?? '♪', 0, 0);
+      ctx.fillText(p.label ?? '♪', 0, 0);
+      break;
+    }
+    case 'mic_feedback':
+    case 'sonic_beam': {
+      ctx.scale(dir, 1);
+      for (let i = 0; i < 3; i++) {
+        ctx.strokeStyle = i === 1 ? '#FFFFFF' : p.color;
+        ctx.lineWidth = p.kind === 'sonic_beam' ? 7 : 4;
+        ctx.beginPath();
+        ctx.arc(-18 + i * 16, 0, p.radius * (0.65 + i * 0.2), -0.95, 0.95);
+        ctx.stroke();
+      }
+      if (p.label) {
+        ctx.scale(dir, 1);
+        ctx.fillStyle = '#FEF08A';
+        ctx.font = '800 22px "Barlow Condensed", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(p.label, 0, -p.radius * 0.7);
+      }
+      break;
+    }
+    case 'lie_bubble':
+    case 'lie_tornado': {
+      const w = p.kind === 'lie_tornado' ? 168 : 138;
+      const h = p.kind === 'lie_tornado' ? 56 : 40;
+      ctx.fillStyle = '#FFFFFF';
+      ctx.strokeStyle = p.color;
+      ctx.lineWidth = 3.5;
+      drawRoundedRect(ctx, -w / 2, -h / 2, w, h, 14);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#4C1D95';
+      ctx.font = '800 15px "Plus Jakarta Sans", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(p.label ?? 'TIN CHUẨN!', 0, 1);
+      break;
+    }
+    case 'word_bomb':
+    case 'word_mine': {
+      // Cartoon bomb + explosive word bubble!
+      ctx.fillStyle = '#18181B';
+      ctx.strokeStyle = '#F97316';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(0, 6, p.radius * 0.56, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      // Glowing fuse spark
+      ctx.fillStyle = '#FEF08A';
+      ctx.beginPath();
+      ctx.arc(6, -p.radius * 0.52, 6 + Math.sin(timeSec * 30) * 2.5, 0, Math.PI * 2);
+      ctx.fill();
+      // Speech tag
+      if (p.label) {
+        ctx.fillStyle = '#DC2626';
+        drawRoundedRect(ctx, -58, -p.radius - 16, 116, 26, 8);
+        ctx.fill();
+        ctx.fillStyle = '#FFFFFF';
+        ctx.font = '800 14px "Barlow Condensed", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(p.label, 0, -p.radius - 3);
+      }
+      break;
+    }
+    case 'milk_bottle': {
+      ctx.rotate(timeSec * 12 * dir);
+      ctx.fillStyle = '#FFFFFF';
+      ctx.strokeStyle = '#0F172A';
+      ctx.lineWidth = 2.2;
+      drawRoundedRect(ctx, -9, -14, 18, 28, 6);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#38BDF8';
+      ctx.fillRect(-9, -15, 18, 6);
+      ctx.fillStyle = '#FBBF24';
+      ctx.beginPath();
+      ctx.arc(0, -18, 4.5, 0, Math.PI * 2);
+      ctx.fill();
+      break;
+    }
+    case 'stroller': {
+      ctx.scale(dir, 1);
+      // Cute baby stroller pushed across arena
+      ctx.fillStyle = '#38BDF8';
+      ctx.strokeStyle = '#0F172A';
+      ctx.lineWidth = 2.6;
+      drawRoundedRect(ctx, -34, -22, 62, 30, 12);
+      ctx.fill();
+      ctx.stroke();
+      // Hood
+      ctx.fillStyle = '#F59E0B';
+      ctx.beginPath();
+      ctx.arc(-10, -20, 22, Math.PI, Math.PI * 1.95);
+      ctx.fill();
+      ctx.stroke();
+      // Peeking smiling baby head
+      ctx.fillStyle = '#FAD3B2';
+      ctx.beginPath();
+      ctx.arc(10, -24, 12, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#0F172A';
+      ctx.beginPath();
+      ctx.arc(14, -25, 2, 0, Math.PI * 2);
+      ctx.fill();
+      // Wheels
+      [-20, 18].forEach((wx) => {
+        ctx.fillStyle = '#1E293B';
+        ctx.beginPath();
+        ctx.arc(wx, 14, 10, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#E2E8F0';
+        ctx.beginPath();
+        ctx.arc(wx, 14, 4, 0, Math.PI * 2);
+        ctx.fill();
+      });
+      break;
+    }
+    case 'fangirl_rush': {
+      // Pretty animated fangirl summoned by O Chán!
+      ctx.scale(dir, 1);
+      const runBob = Math.abs(Math.sin(timeSec * 18 + p.id)) * -6;
+      ctx.translate(0, runBob);
+      // Flowing long hair
+      ctx.fillStyle = '#3B1E1E';
+      ctx.beginPath();
+      ctx.ellipse(-8, -16, 15, 24, 0.2, 0, Math.PI * 2);
+      ctx.fill();
+      // Stylish pink/coral dress
+      ctx.fillStyle = p.color;
+      ctx.strokeStyle = '#0F172A';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.moveTo(0, -14);
+      ctx.lineTo(18, 22);
+      ctx.lineTo(-18, 22);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      // Cute face
+      ctx.fillStyle = '#FDE2CC';
+      ctx.beginPath();
+      ctx.arc(3, -24, 14, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      // Sparkling eyes & rosy cheeks
+      ctx.fillStyle = '#0F172A';
+      ctx.beginPath();
+      ctx.arc(8, -25, 2.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#FB7185';
+      ctx.beginPath();
+      ctx.arc(6, -20, 3, 0, Math.PI * 2);
+      ctx.fill();
+      // Floating heart
+      ctx.fillStyle = '#EC4899';
+      ctx.font = '700 20px sans-serif';
+      ctx.fillText('♥', 18, -32);
+      break;
+    }
+    case 'heart_orb': {
+      ctx.fillStyle = '#EC4899';
+      ctx.strokeStyle = '#FFFFFF';
+      ctx.lineWidth = 2.5;
+      ctx.font = '900 34px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.strokeText('♥', 0, 0);
+      ctx.fillText('♥', 0, 0);
+      break;
+    }
+    case 'disco_wave':
+    case 'tire_shockwave': {
+      ctx.strokeStyle = p.color;
+      ctx.fillStyle = p.secondaryColor ?? 'rgba(20, 184, 166, 0.35)';
+      ctx.lineWidth = 5;
+      ctx.beginPath();
+      ctx.arc(0, 0, p.radius * 0.78, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      if (p.label) {
+        ctx.fillStyle = '#FFFFFF';
+        ctx.font = '800 18px "Barlow Condensed", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(p.label, 0, 5);
+      }
+      break;
+    }
+  }
+  ctx.restore();
+}
+
+export function renderMatchFrame(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  state: MatchState,
+  particles: ParticlePool,
+  timeSec: number,
+  renderOpts?: { hideCallouts?: boolean; cameraBiasX?: number }
+): void {
+  preloadStageAssets();
+
+  const f0 = state.fighters[0];
+  const f1 = state.fighters[1];
+  const midX = (f0.x + f1.x) * 0.5;
+  const separation = Math.abs(f1.x - f0.x);
+
+  // Dynamic fighting camera zoom & framing (handles portrait phones gracefully)
+  const isPortrait = width < height;
+  const baseScale = Math.min(width / ARENA_WIDTH, height / 720);
+  const dynamicZoom = Math.max(0.95, Math.min(1.16, 1.18 - separation / 2800));
+  const worldScale = isPortrait
+    ? Math.max(width / Math.max(660, separation + 260), 0.42)
+    : Math.max(baseScale * dynamicZoom, height / 760);
+
+  const shakeMag = state.shakeTrauma * state.shakeTrauma * 16;
+  const shakeX = Math.sin(timeSec * 68) * shakeMag;
+  const shakeY = Math.cos(timeSec * 57) * shakeMag * 0.75;
+
+  const camWorldX =
+    Math.max(ARENA_WIDTH * 0.36, Math.min(ARENA_WIDTH * 0.64, midX)) +
+    (renderOpts?.cameraBiasX ?? 0);
+  const camOffsetX = camWorldX - ARENA_WIDTH * 0.5;
+
+  drawStageBackdrop(
+    ctx,
+    width,
+    height,
+    camOffsetX,
+    timeSec,
+    state.ultFlashTimer,
+    state.ultFlashColor
+  );
+
+  ctx.save();
+  const screenCenterX = width * 0.5 + shakeX;
+  const screenGroundY = height * (isPortrait ? 0.76 : 0.84) + shakeY;
+  ctx.translate(screenCenterX - camWorldX * worldScale, screenGroundY - GROUND_Y * worldScale);
+  ctx.scale(worldScale, worldScale);
+
+  drawArenaFloor(ctx);
+
+  // Contact drop shadows under fighters
+  for (const f of state.fighters) {
+    const heightAboveGround = Math.max(0, GROUND_Y - f.y);
+    const shadowScale = Math.max(0.35, 1 - heightAboveGround / 380);
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.42)';
+    ctx.beginPath();
+    ctx.ellipse(f.x, GROUND_Y + 4, 34 * shadowScale, 9 * shadowScale, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Render Fighters
+  for (const f of state.fighters) {
+    const progress = f.actionDuration > 0 ? 1 - f.actionTimer / f.actionDuration : 0;
+    ctx.save();
+    ctx.translate(f.x, f.y);
+    drawFighterBody(ctx, f.fighterId, {
+      facing: f.facing,
+      action: f.action,
+      specialForm: f.specialForm,
+      walkCycle: f.walkCycle,
+      timeSec,
+      hitFlash: f.hitFlashTimer > 0,
+      armor: f.armorTimer > 0,
+      reflect: f.reflectTimer > 0,
+      speedBuff: f.speedBuffTimer > 0,
+      confuse: f.confuseTimer > 0,
+      slow: f.slowTimer > 0,
+      squashX: f.squashX,
+      squashY: f.squashY,
+      actionProgress: progress,
+    });
+    ctx.restore();
+
+    if (!renderOpts?.hideCallouts) {
+      // Crisp P1 / P2 indicator arrow above fighter
+      const tagY = f.y - 142 * getFighterSpec(f.fighterId).heightScale;
+      ctx.save();
+      ctx.fillStyle = f.slot === 0 ? '#0EA5E9' : '#EF4444';
+      ctx.beginPath();
+      ctx.moveTo(f.x, tagY + 8);
+      ctx.lineTo(f.x - 7, tagY - 2);
+      ctx.lineTo(f.x + 7, tagY - 2);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+
+  // Render Projectiles
+  for (const p of state.projectiles) {
+    drawProjectile(ctx, p, timeSec);
+  }
+
+  // Render Particles
+  particles.render(ctx);
+
+  // Render Comic Callouts ("BÙM!", "THÚI QUÁ!", "NÓI XẠO!")
+  if (!renderOpts?.hideCallouts) {
+    for (const c of state.callouts) {
+      const alpha = Math.min(1, c.ttl / Math.min(0.35, c.maxTtl));
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.translate(c.x, c.y);
+      ctx.scale(c.scale, c.scale);
+      ctx.font = '800 26px "Barlow Condensed", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.lineWidth = 6;
+      ctx.strokeStyle = '#090D16';
+      ctx.strokeText(c.text, 0, 0);
+      ctx.fillStyle = c.color;
+      ctx.fillText(c.text, 0, 0);
+      ctx.restore();
+    }
+  }
+
+  ctx.restore();
+}
+
+export function renderFighterPortrait(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  fighterId: FighterId,
+  timeSec: number
+): void {
+  const spec = getFighterSpec(fighterId);
+  ctx.clearRect(0, 0, width, height);
+
+  const grad = ctx.createRadialGradient(
+    width * 0.5,
+    height * 0.45,
+    12,
+    width * 0.5,
+    height * 0.5,
+    Math.max(width, height) * 0.72
+  );
+  grad.addColorStop(0, `${spec.accentColor}44`);
+  grad.addColorStop(1, '#0F1B24');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, width, height);
+
+  // Subtle floor shadow
+  ctx.fillStyle = 'rgba(0,0,0,0.35)';
+  ctx.beginPath();
+  ctx.ellipse(width * 0.5, height * 0.88, width * 0.28, 7, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.save();
+  const scale = (height / 155) * 0.92;
+  ctx.translate(width * 0.5, height * 0.87);
+  ctx.scale(scale, scale);
+  drawFighterBody(ctx, fighterId, {
+    facing: 1,
+    action: 'idle',
+    specialForm: 'none',
+    walkCycle: 0,
+    timeSec,
+    hitFlash: false,
+    armor: false,
+    reflect: false,
+    speedBuff: false,
+    confuse: false,
+    slow: false,
+    squashX: 1,
+    squashY: 1,
+    actionProgress: 0,
+  });
+  ctx.restore();
+}

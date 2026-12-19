@@ -1,0 +1,1699 @@
+import { getFighterSpec } from './roster.ts';
+import type {
+  ComicCallout,
+  FighterId,
+  FighterState,
+  InputState,
+  MatchEvent,
+  MatchEventType,
+  MatchState,
+  ProjectileKind,
+  ProjectileState,
+} from './types.ts';
+
+export const ARENA_WIDTH = 1280;
+export const ARENA_LEFT = 80;
+export const ARENA_RIGHT = 1200;
+export const GROUND_Y = 560;
+export const GRAVITY = 1880;
+export const ROUND_DURATION = 99;
+export const WINS_NEEDED = 2;
+
+export function emptyInput(): InputState {
+  return {
+    left: false,
+    right: false,
+    jump: false,
+    block: false,
+    dash: false,
+    attack: false,
+    skill1: false,
+    skill2: false,
+    ult: false,
+  };
+}
+
+function createFighterState(slot: 0 | 1, fighterId: FighterId): FighterState {
+  const spec = getFighterSpec(fighterId);
+  return {
+    slot,
+    fighterId,
+    x: slot === 0 ? 340 : 940,
+    y: GROUND_Y,
+    vx: 0,
+    vy: 0,
+    facing: slot === 0 ? 1 : -1,
+    grounded: true,
+    hp: spec.maxHp,
+    maxHp: spec.maxHp,
+    energy: 25,
+    maxEnergy: 100,
+    action: 'idle',
+    actionTimer: 0,
+    actionDuration: 0,
+    actionHitApplied: false,
+    comboStep: 0,
+    comboCount: 0,
+    comboResetTimer: 0,
+    cdSkill1: 0,
+    cdSkill2: 0,
+    cdDash: 0,
+    invulnTimer: 0,
+    hitFlashTimer: 0,
+    armorTimer: 0,
+    reflectTimer: 0,
+    speedBuffTimer: 0,
+    slowTimer: 0,
+    confuseTimer: 0,
+    specialForm: 'none',
+    formTimer: 0,
+    walkCycle: 0,
+    squashX: 1,
+    squashY: 1,
+    coyoteTimer: 0,
+    jumpBufferedTimer: 0,
+    parryTimer: 0,
+    attackBufferedTimer: 0,
+    skill1BufferedTimer: 0,
+    skill2BufferedTimer: 0,
+    ultBufferedTimer: 0,
+    prevInput: emptyInput(),
+  };
+}
+
+export function createMatchState(p1Id: FighterId, p2Id: FighterId): MatchState {
+  return {
+    tick: 0,
+    round: 1,
+    maxRounds: 3,
+    wins: [0, 0],
+    phase: 'countdown',
+    phaseTimer: 1.9,
+    roundTimer: ROUND_DURATION,
+    hitstopTimer: 0,
+    shakeTrauma: 0,
+    ultFlashTimer: 0,
+    ultFlashColor: '#E11D48',
+    ultBannerText: '',
+    ultBannerSlot: 0,
+    winnerSlot: null,
+    roundWinnerSlot: null,
+    fighters: [createFighterState(0, p1Id), createFighterState(1, p2Id)],
+    projectiles: [],
+    callouts: [],
+    events: [],
+    nextEntityId: 1,
+    damageDealt: [0, 0],
+    maxCombo: [0, 0],
+  };
+}
+
+export function resetForNextRound(state: MatchState): void {
+  const p1PrevEnergy = Math.min(40, Math.round(state.fighters[0].energy * 0.45));
+  const p2PrevEnergy = Math.min(40, Math.round(state.fighters[1].energy * 0.45));
+  const f0 = createFighterState(0, state.fighters[0].fighterId);
+  const f1 = createFighterState(1, state.fighters[1].fighterId);
+  f0.energy = Math.max(25, p1PrevEnergy);
+  f1.energy = Math.max(25, p2PrevEnergy);
+  state.fighters = [f0, f1];
+  state.projectiles = [];
+  state.callouts = [];
+  state.roundTimer = ROUND_DURATION;
+  state.phase = 'countdown';
+  state.phaseTimer = 1.9;
+  state.roundWinnerSlot = null;
+  state.hitstopTimer = 0;
+  state.shakeTrauma = 0;
+  state.ultFlashTimer = 0;
+  emitEvent(state, 'round_start', ARENA_WIDTH / 2, GROUND_Y - 120);
+}
+
+function emitEvent(
+  state: MatchState,
+  type: MatchEventType,
+  x: number,
+  y: number,
+  slot?: 0 | 1,
+  color?: string,
+  intensity = 1
+): void {
+  state.events.push({
+    id: state.nextEntityId++,
+    type,
+    x,
+    y,
+    slot,
+    color,
+    intensity,
+  });
+}
+
+function addCallout(
+  state: MatchState,
+  x: number,
+  y: number,
+  text: string,
+  color: string,
+  ttl = 1.15,
+  scale = 1
+): void {
+  if (state.callouts.length >= 16) {
+    state.callouts.shift();
+  }
+  const c: ComicCallout = {
+    id: state.nextEntityId++,
+    x,
+    y,
+    text,
+    color,
+    ttl,
+    maxTtl: ttl,
+    scale,
+  };
+  state.callouts.push(c);
+}
+
+function spawnProjectile(
+  state: MatchState,
+  opts: Omit<ProjectileState, 'id' | 'maxTtl' | 'hitSlots' | 'dotTimer'>
+): void {
+  if (state.projectiles.length >= 36) {
+    state.projectiles.shift();
+  }
+  state.projectiles.push({
+    ...opts,
+    id: state.nextEntityId++,
+    maxTtl: opts.ttl,
+    hitSlots: [],
+    dotTimer: 0,
+  });
+}
+
+function clamp(v: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, v));
+}
+
+function applyDamage(
+  state: MatchState,
+  attackerSlot: 0 | 1,
+  defender: FighterState,
+  rawDamage: number,
+  knockbackX: number,
+  knockbackY: number,
+  heavy = false,
+  extra?: { slow?: number; confuse?: number; callout?: string; color?: string }
+): boolean {
+  if (defender.action === 'ko' || state.phase !== 'fighting') return false;
+  if (defender.invulnTimer > 0) return false;
+
+  const attacker = state.fighters[attackerSlot];
+  const isBlocking = defender.action === 'block' && defender.grounded;
+  const hasArmor = defender.armorTimer > 0;
+
+  let finalDamage = Math.round(rawDamage);
+  if (isBlocking) {
+    const isParry = (defender.parryTimer ?? 0) > 0;
+    if (isParry) {
+      finalDamage = 0;
+      defender.energy = clamp(defender.energy + 14, 0, defender.maxEnergy);
+      defender.vx = Math.sign(knockbackX || attacker.facing) * 70;
+      attacker.vx = -Math.sign(knockbackX || attacker.facing) * 140;
+      state.hitstopTimer = Math.max(state.hitstopTimer, 0.065);
+      state.shakeTrauma = clamp(state.shakeTrauma + 0.28, 0, 1);
+      emitEvent(state, 'reflect', defender.x, defender.y - 78, defender.slot, '#38BDF8', 1.25);
+      addCallout(state, defender.x, defender.y - 155, 'CHẶN HOÀN HẢO!', '#38BDF8', 0.95, 1.15);
+      return true;
+    }
+    finalDamage = Math.max(1, Math.round(rawDamage * 0.28));
+    defender.vx = Math.sign(knockbackX || attacker.facing) * Math.min(220, Math.abs(knockbackX) * 0.35);
+    defender.energy = clamp(defender.energy + 6, 0, defender.maxEnergy);
+    attacker.energy = clamp(attacker.energy + 4, 0, attacker.maxEnergy);
+    state.hitstopTimer = Math.max(state.hitstopTimer, 0.035);
+    emitEvent(state, 'block', defender.x, defender.y - 75, defender.slot, '#38BDF8', 0.8);
+    addCallout(state, defender.x, defender.y - 140, 'ĐỠ ĐÒN!', '#38BDF8', 0.7, 0.9);
+  } else {
+    defender.hp = Math.max(0, defender.hp - finalDamage);
+    state.damageDealt[attackerSlot] += finalDamage;
+    if (attacker.action !== 'ult') {
+      attacker.energy = clamp(attacker.energy + (heavy ? 12 : 8), 0, attacker.maxEnergy);
+    }
+    defender.energy = clamp(defender.energy + (heavy ? 10 : 6), 0, defender.maxEnergy);
+
+    attacker.comboCount += 1;
+    attacker.comboResetTimer = 1.85;
+    if (attacker.comboCount > state.maxCombo[attackerSlot]) {
+      state.maxCombo[attackerSlot] = attacker.comboCount;
+    }
+
+    defender.hitFlashTimer = 0.09;
+    defender.squashX = 1.24;
+    defender.squashY = 0.8;
+
+    if (!hasArmor) {
+      defender.vx = knockbackX;
+      if (knockbackY < 0) {
+        defender.vy = knockbackY;
+        defender.grounded = false;
+      }
+      defender.action = 'hurt';
+      defender.actionDuration = heavy ? 0.34 : 0.2;
+      defender.actionTimer = defender.actionDuration;
+    }
+
+    if (extra?.slow) {
+      defender.slowTimer = Math.max(defender.slowTimer, extra.slow);
+    }
+    if (extra?.confuse) {
+      defender.confuseTimer = Math.max(defender.confuseTimer, extra.confuse);
+    }
+
+    state.hitstopTimer = Math.max(state.hitstopTimer, heavy ? 0.065 : 0.032);
+    state.shakeTrauma = clamp(state.shakeTrauma + (heavy ? 0.52 : 0.22), 0, 1);
+
+    emitEvent(
+      state,
+      heavy ? 'hit_heavy' : 'hit_light',
+      defender.x,
+      defender.y - 75,
+      defender.slot,
+      extra?.color ?? (heavy ? '#F97316' : '#FACC15'),
+      heavy ? 1.4 : 0.9
+    );
+
+    if (extra?.callout) {
+      addCallout(state, defender.x, defender.y - 150, extra.callout, extra.color ?? '#FACC15', 0.95, heavy ? 1.15 : 0.95);
+    } else if (finalDamage >= 14) {
+      addCallout(state, defender.x, defender.y - 145, `-${finalDamage}!`, '#EF4444', 0.85, 1.1);
+    }
+
+    if (defender.hp <= 0) {
+      triggerKO(state, attackerSlot, defender);
+    }
+    return true;
+  }
+
+  defender.hp = Math.max(0, defender.hp - finalDamage);
+  state.damageDealt[attackerSlot] += finalDamage;
+  if (defender.hp <= 0) {
+    triggerKO(state, attackerSlot, defender);
+  }
+  return true;
+}
+
+function triggerKO(state: MatchState, winnerSlot: 0 | 1, loser: FighterState): void {
+  loser.hp = 0;
+  loser.action = 'ko';
+  loser.actionDuration = 1.6;
+  loser.actionTimer = 1.6;
+  loser.vx = -loser.facing * 420;
+  loser.vy = -440;
+  loser.grounded = false;
+  loser.specialForm = 'none';
+
+  const winner = state.fighters[winnerSlot];
+  winner.action = 'victory';
+  winner.actionDuration = 2.0;
+  winner.actionTimer = 2.0;
+  winner.vx = 0;
+
+  state.hitstopTimer = 0.14;
+  state.shakeTrauma = 1;
+  state.wins[winnerSlot] += 1;
+  state.roundWinnerSlot = winnerSlot;
+  state.phase = 'round_end';
+  state.phaseTimer = 2.3;
+
+  emitEvent(state, 'ko', loser.x, loser.y - 80, loser.slot, '#EF4444', 1.8);
+  addCallout(state, loser.x, loser.y - 165, 'K.O.!', '#EF4444', 1.8, 1.5);
+}
+
+function canAct(f: FighterState): boolean {
+  return (
+    f.action === 'idle' ||
+    f.action === 'walk' ||
+    f.action === 'jump' ||
+    f.action === 'block'
+  );
+}
+
+function startNormalAttack(state: MatchState, f: FighterState): void {
+  // 3-hit combo chain: Jab (0) -> Cross (1) -> Uppercut Finisher (2)
+  f.comboStep = (f.comboStep + 1) % 3;
+  f.action = 'attack';
+  f.actionDuration = f.comboStep === 2 ? 0.38 : f.comboStep === 1 ? 0.3 : 0.24;
+  f.actionTimer = f.actionDuration;
+  f.actionHitApplied = false;
+  f.vx = f.facing * (f.comboStep === 2 ? 240 : f.grounded ? 150 : 90);
+  f.squashX = f.comboStep === 2 ? 1.24 : 1.15;
+  f.squashY = f.comboStep === 2 ? 0.84 : 0.9;
+  if (f.comboStep === 2) {
+    emitEvent(state, 'dash', f.x + f.facing * 20, f.y - 60, f.slot, '#FBBF24', 0.8);
+  }
+}
+
+function startSkill1(state: MatchState, f: FighterState, opp: FighterState): void {
+  const spec = getFighterSpec(f.fighterId);
+  f.cdSkill1 = spec.skill1.cooldown;
+  f.action = 'skill1';
+  f.actionHitApplied = false;
+  f.squashX = 1.2;
+  f.squashY = 0.85;
+
+  switch (f.fighterId) {
+    case 'chi_nho': {
+      f.actionDuration = 0.44;
+      f.actionTimer = 0.44;
+      f.vx = f.facing * 560;
+      emitEvent(state, 'skill_scissor', f.x, f.y - 70, f.slot, spec.accentColor, 1.1);
+      addCallout(state, f.x, f.y - 145, 'XOẸT! XOẸT!', '#F43F5E', 0.9);
+      spawnProjectile(state, {
+        ownerSlot: f.slot,
+        kind: 'scissor_wave',
+        x: f.x + f.facing * 54,
+        y: f.y - 68,
+        vx: f.facing * 640,
+        vy: 0,
+        radius: 34,
+        damage: 11,
+        knockbackX: f.facing * 320,
+        knockbackY: -220,
+        ttl: 0.42,
+        piercing: false,
+        dotInterval: 0,
+        color: '#F43F5E',
+        secondaryColor: '#E2E8F0',
+      });
+      break;
+    }
+    case 'thu_nginh': {
+      f.actionDuration = 0.42;
+      f.actionTimer = 0.42;
+      f.vx = f.facing * 120;
+      emitEvent(state, 'skill_fart', f.x, f.y - 55, f.slot, '#84CC16', 1.2);
+      addCallout(state, f.x, f.y - 160, 'PFFFT~ THÚI QUÁ!', '#A3E635', 1.1);
+      spawnProjectile(state, {
+        ownerSlot: f.slot,
+        kind: 'fart_cloud',
+        x: f.x + f.facing * 75,
+        y: f.y - 52,
+        vx: f.facing * 260,
+        vy: 0,
+        radius: 62,
+        damage: 5,
+        knockbackX: f.facing * 130,
+        knockbackY: -90,
+        ttl: 3.4,
+        piercing: true,
+        dotInterval: 0.55,
+        color: '#84CC16',
+        secondaryColor: '#D9F99D',
+        slowAmount: 1.2,
+      });
+      break;
+    }
+    case 'chanh_tho': {
+      f.actionDuration = 0.36;
+      f.actionTimer = 0.36;
+      f.vx = f.facing * 780;
+      f.invulnTimer = 0.16;
+      f.specialForm = 'sprint';
+      f.formTimer = 0.42;
+      emitEvent(state, 'skill_sprint', f.x, f.y - 40, f.slot, '#38BDF8', 1.1);
+      addCallout(state, f.x, f.y - 150, 'EVO SL BỨT TỐC!', '#38BDF8', 0.9);
+      break;
+    }
+    case 'bo_khang': {
+      f.actionDuration = 0.48;
+      f.actionTimer = 0.48;
+      f.vx = 0;
+      emitEvent(state, 'skill_sing', f.x, f.y - 95, f.slot, '#F59E0B', 1.15);
+      addCallout(state, f.x, f.y - 155, 'LÀ LA LÁ LA~ ♪', '#FBBF24', 1.0);
+      const notes = ['♪', '♫', '♬'];
+      notes.forEach((sym, idx) => {
+        spawnProjectile(state, {
+          ownerSlot: f.slot,
+          kind: 'music_note',
+          x: f.x + f.facing * (45 + idx * 14),
+          y: f.y - 88 - idx * 12,
+          vx: f.facing * (440 + idx * 75),
+          vy: -130 + idx * 90,
+          radius: 24,
+          damage: 7,
+          knockbackX: f.facing * 220,
+          knockbackY: -150,
+          ttl: 1.35,
+          piercing: false,
+          dotInterval: 0,
+          label: sym,
+          color: idx === 1 ? '#F97316' : '#FBBF24',
+          gravity: 520,
+          bounceGround: true,
+        });
+      });
+      break;
+    }
+    case 'james_jesp': {
+      f.actionDuration = 0.42;
+      f.actionTimer = 0.42;
+      f.vx = 0;
+      const lies = ['TIN CHUẨN 100%!', 'ANH QUEN SẾP!', 'MAI GIÀU TO!', 'UY TÍN LUÔN!'];
+      const chosenLie = lies[state.tick % lies.length];
+      emitEvent(state, 'skill_lie', f.x, f.y - 95, f.slot, '#8B5CF6', 1.05);
+      addCallout(state, f.x, f.y - 155, chosenLie, '#C4B5FD', 1.05);
+      spawnProjectile(state, {
+        ownerSlot: f.slot,
+        kind: 'lie_bubble',
+        x: f.x + f.facing * 52,
+        y: f.y - 84,
+        vx: f.facing * 520,
+        vy: -40,
+        radius: 34,
+        damage: 13,
+        knockbackX: f.facing * 260,
+        knockbackY: -180,
+        ttl: 1.45,
+        piercing: false,
+        dotInterval: 0,
+        label: chosenLie,
+        color: '#8B5CF6',
+        secondaryColor: '#FFFFFF',
+        confuseDuration: 1.8,
+      });
+      break;
+    }
+    case 'bu_ngao': {
+      f.actionDuration = 0.68;
+      f.actionTimer = 0.68;
+      f.specialForm = 'tire';
+      f.formTimer = 0.72;
+      f.armorTimer = 0.55;
+      f.vx = f.facing * 670;
+      emitEvent(state, 'skill_tire', f.x, f.y - 45, f.slot, '#64748B', 1.2);
+      addCallout(state, f.x, f.y - 140, 'BIẾN HÌNH LỐP XE!', '#CBD5E1', 0.95);
+      break;
+    }
+    case 'dat_mit': {
+      f.actionDuration = 0.52;
+      f.actionTimer = 0.52;
+      f.specialForm = 'grandpa';
+      f.formTimer = 2.0;
+      f.vx = f.facing * 180;
+      emitEvent(state, 'skill_grandpa', f.x, f.y - 80, f.slot, '#D97706', 1.1);
+      addCallout(state, f.x, f.y - 155, 'ÔNG NỘI ĐÂY CHÁU!', '#FCD34D', 1.05);
+      spawnProjectile(state, {
+        ownerSlot: f.slot,
+        kind: 'milk_bottle',
+        x: f.x + f.facing * 48,
+        y: f.y - 90,
+        vx: f.facing * 470,
+        vy: -250,
+        radius: 22,
+        damage: 11,
+        knockbackX: f.facing * 240,
+        knockbackY: -220,
+        ttl: 1.5,
+        piercing: false,
+        dotInterval: 0,
+        color: '#FEF3C7',
+        secondaryColor: '#38BDF8',
+        gravity: 900,
+        bounceGround: true,
+      });
+      break;
+    }
+    case 'than_lan': {
+      f.actionDuration = 0.45;
+      f.actionTimer = 0.45;
+      f.vx = 0;
+      const boasts = ['NỔ BÙM!', 'TRÚNG ĐỘC ĐẮC!', 'BIỆT THỰ 10 TẦNG!', 'SIÊU XE 5 CHIẾC!'];
+      const text = boasts[state.tick % boasts.length];
+      emitEvent(state, 'skill_bomb', f.x, f.y - 95, f.slot, '#F97316', 1.2);
+      addCallout(state, f.x, f.y - 160, text, '#FB923C', 0.95);
+      spawnProjectile(state, {
+        ownerSlot: f.slot,
+        kind: 'word_bomb',
+        x: f.x + f.facing * 50,
+        y: f.y - 95,
+        vx: f.facing * 430,
+        vy: -310,
+        radius: 36,
+        damage: 17,
+        knockbackX: f.facing * 410,
+        knockbackY: -340,
+        ttl: 1.3,
+        piercing: false,
+        dotInterval: 0,
+        label: text,
+        color: '#EA580C',
+        secondaryColor: '#FEF08A',
+        gravity: 980,
+        explodeOnEnd: true,
+      });
+      break;
+    }
+    case 'o_chan': {
+      f.actionDuration = 0.46;
+      f.actionTimer = 0.46;
+      f.vx = 0;
+      emitEvent(state, 'skill_fangirl', f.x, f.y - 80, f.slot, '#EC4899', 1.15);
+      addCallout(state, f.x, f.y - 150, 'EM ƠI LÊN ĐI!', '#F472B6', 1.0);
+      spawnProjectile(state, {
+        ownerSlot: f.slot,
+        kind: 'fangirl_rush',
+        x: f.x + f.facing * 64,
+        y: GROUND_Y - 56,
+        vx: f.facing * 440,
+        vy: 0,
+        radius: 38,
+        damage: 15,
+        knockbackX: f.facing * 320,
+        knockbackY: -260,
+        ttl: 1.65,
+        piercing: false,
+        dotInterval: 0,
+        label: 'EM GÁI',
+        color: '#EC4899',
+        secondaryColor: '#FDE047',
+      });
+      break;
+    }
+    case 'lay': {
+      f.actionDuration = 0.56;
+      f.actionTimer = 0.56;
+      f.specialForm = 'aerobics';
+      f.formTimer = 0.65;
+      f.vx = f.facing * 490;
+      f.vy = -210;
+      f.grounded = false;
+      emitEvent(state, 'skill_aerobics', f.x, f.y - 70, f.slot, '#14B8A6', 1.15);
+      addCallout(state, f.x, f.y - 150, '1-2-3-4 AEROBICS!', '#2DD4BF', 0.95);
+      spawnProjectile(state, {
+        ownerSlot: f.slot,
+        kind: 'disco_wave',
+        x: f.x + f.facing * 48,
+        y: f.y - 58,
+        vx: f.facing * 460,
+        vy: 0,
+        radius: 32,
+        damage: 10,
+        knockbackX: f.facing * 290,
+        knockbackY: -220,
+        ttl: 0.6,
+        piercing: false,
+        dotInterval: 0,
+        color: '#14B8A6',
+        secondaryColor: '#F472B6',
+      });
+      break;
+    }
+  }
+  void opp;
+}
+
+function startSkill2(state: MatchState, f: FighterState, opp: FighterState): void {
+  const spec = getFighterSpec(f.fighterId);
+  f.cdSkill2 = spec.skill2.cooldown;
+  f.action = 'skill2';
+  f.actionHitApplied = false;
+
+  switch (f.fighterId) {
+    case 'chi_nho': {
+      f.actionDuration = 0.68;
+      f.actionTimer = 0.68;
+      f.armorTimer = 0.68;
+      f.specialForm = 'flex';
+      f.formTimer = 0.72;
+      f.vx = 0;
+      emitEvent(state, 'skill_scissor', f.x, f.y - 80, f.slot, '#F59E0B', 1.2);
+      addCallout(state, f.x, f.y - 155, 'GỒNG CƠ BẮP!', '#FBBF24', 0.95, 1.1);
+      break;
+    }
+    case 'thu_nginh': {
+      f.actionDuration = 0.45;
+      f.actionTimer = 0.45;
+      f.vy = -760;
+      f.vx = f.facing * 320;
+      f.grounded = false;
+      f.invulnTimer = 0.22;
+      emitEvent(state, 'skill_fart', f.x, f.y - 30, f.slot, '#84CC16', 1.3);
+      addCallout(state, f.x, f.y - 155, 'PHẢN LỰC KHÍ GA!', '#A3E635', 0.95);
+      spawnProjectile(state, {
+        ownerSlot: f.slot,
+        kind: 'fart_cloud',
+        x: f.x,
+        y: GROUND_Y - 40,
+        vx: -f.facing * 70,
+        vy: 0,
+        radius: 66,
+        damage: 5,
+        knockbackX: f.facing * 180,
+        knockbackY: -220,
+        ttl: 3.0,
+        piercing: true,
+        dotInterval: 0.5,
+        color: '#65A30D',
+        secondaryColor: '#BEF264',
+        slowAmount: 1.4,
+      });
+      break;
+    }
+    case 'chanh_tho': {
+      f.actionDuration = 0.34;
+      f.actionTimer = 0.34;
+      f.speedBuffTimer = 3.8;
+      f.specialForm = 'sprint';
+      f.formTimer = 3.8;
+      emitEvent(state, 'skill_sprint', f.x, f.y - 40, f.slot, '#0EA5E9', 1.2);
+      addCallout(state, f.x, f.y - 150, 'ĐẠP GIÓ MARATHON!', '#7DD3FC', 1.0);
+      spawnProjectile(state, {
+        ownerSlot: f.slot,
+        kind: 'wind_gust',
+        x: f.x + f.facing * 50,
+        y: f.y - 52,
+        vx: f.facing * 680,
+        vy: 0,
+        radius: 36,
+        damage: 12,
+        knockbackX: f.facing * 380,
+        knockbackY: -200,
+        ttl: 0.85,
+        piercing: false,
+        dotInterval: 0,
+        color: '#E0F2FE',
+        secondaryColor: '#0284C7',
+      });
+      break;
+    }
+    case 'bo_khang': {
+      f.actionDuration = 0.48;
+      f.actionTimer = 0.48;
+      f.vx = 0;
+      emitEvent(state, 'skill_mic_buzz', f.x, f.y - 80, f.slot, '#F59E0B', 1.25);
+      addCallout(state, f.x, f.y - 155, 'ÉÉÉÉÉ~ HÚ MICRO!', '#FCD34D', 0.95);
+      spawnProjectile(state, {
+        ownerSlot: f.slot,
+        kind: 'mic_feedback',
+        x: f.x + f.facing * 75,
+        y: f.y - 75,
+        vx: f.facing * 420,
+        vy: 0,
+        radius: 56,
+        damage: 14,
+        knockbackX: f.facing * 500,
+        knockbackY: -240,
+        ttl: 0.45,
+        piercing: true,
+        dotInterval: 0,
+        color: '#F59E0B',
+        secondaryColor: '#FEF3C7',
+      });
+      break;
+    }
+    case 'james_jesp': {
+      f.actionDuration = 0.34;
+      f.actionTimer = 0.34;
+      f.invulnTimer = 0.25;
+      addCallout(state, f.x, f.y - 140, 'ĐÂU CÓ ĐÂU!', '#DDD6FE', 0.9);
+      const targetX = clamp(opp.x - opp.facing * 95, ARENA_LEFT + 20, ARENA_RIGHT - 20);
+      f.x = targetX;
+      f.facing = opp.x >= f.x ? 1 : -1;
+      emitEvent(state, 'skill_lie', f.x, f.y - 80, f.slot, '#A855F7', 1.15);
+      break;
+    }
+    case 'bu_ngao': {
+      f.actionDuration = 0.64;
+      f.actionTimer = 0.64;
+      f.specialForm = 'tire';
+      f.formTimer = 0.68;
+      f.vy = -660;
+      f.vx = f.facing * 280;
+      f.grounded = false;
+      emitEvent(state, 'skill_tire', f.x, f.y - 50, f.slot, '#94A3B8', 1.2);
+      addCallout(state, f.x, f.y - 150, 'LỐP NẢY SIÊU ĐÀN HỒI!', '#E2E8F0', 0.95);
+      break;
+    }
+    case 'dat_mit': {
+      f.actionDuration = 0.5;
+      f.actionTimer = 0.5;
+      f.specialForm = 'grandpa';
+      f.formTimer = 2.4;
+      f.vx = 0;
+      emitEvent(state, 'skill_grandpa', f.x, f.y - 60, f.slot, '#F59E0B', 1.15);
+      addCallout(state, f.x, f.y - 155, 'XE ĐẨY CHĂM CHÁU!', '#FDE68A', 1.0);
+      spawnProjectile(state, {
+        ownerSlot: f.slot,
+        kind: 'stroller',
+        x: f.x + f.facing * 68,
+        y: GROUND_Y - 44,
+        vx: f.facing * 430,
+        vy: 0,
+        radius: 44,
+        damage: 16,
+        knockbackX: f.facing * 390,
+        knockbackY: -280,
+        ttl: 1.8,
+        piercing: true,
+        dotInterval: 0,
+        label: 'XE NÔI',
+        color: '#F59E0B',
+        secondaryColor: '#38BDF8',
+      });
+      break;
+    }
+    case 'than_lan': {
+      f.actionDuration = 0.42;
+      f.actionTimer = 0.42;
+      f.vx = -f.facing * 140;
+      emitEvent(state, 'skill_bomb', f.x, f.y - 40, f.slot, '#EA580C', 1.0);
+      addCallout(state, f.x, f.y - 150, 'ĐẶT MÌN KHẨU NGHIỆP!', '#FDBA74', 0.95);
+      spawnProjectile(state, {
+        ownerSlot: f.slot,
+        kind: 'word_mine',
+        x: f.x + f.facing * 72,
+        y: GROUND_Y - 26,
+        vx: 0,
+        vy: 0,
+        radius: 46,
+        damage: 18,
+        knockbackX: f.facing * 340,
+        knockbackY: -420,
+        ttl: 3.4,
+        piercing: false,
+        dotInterval: 0,
+        label: 'SẮP NỔ!',
+        color: '#DC2626',
+        secondaryColor: '#FDE047',
+        explodeOnEnd: true,
+      });
+      break;
+    }
+    case 'o_chan': {
+      f.actionDuration = 0.48;
+      f.actionTimer = 0.48;
+      f.armorTimer = 0.7;
+      emitEvent(state, 'skill_fangirl', f.x, f.y - 80, f.slot, '#EC4899', 1.15);
+      addCallout(state, f.x, f.y - 155, 'CHỊ EM BẢO KÊ!', '#F9A8D4', 1.0);
+      [-1, 1].forEach((dir) => {
+        spawnProjectile(state, {
+          ownerSlot: f.slot,
+          kind: 'heart_orb',
+          x: f.x + dir * 48,
+          y: f.y - 78,
+          vx: dir * 410,
+          vy: -40,
+          radius: 26,
+          damage: 11,
+          knockbackX: dir * 320,
+          knockbackY: -220,
+          ttl: 0.9,
+          piercing: false,
+          dotInterval: 0,
+          color: '#EC4899',
+          secondaryColor: '#FFFFFF',
+        });
+      });
+      break;
+    }
+    case 'lay': {
+      f.actionDuration = 1.25;
+      f.actionTimer = 1.25;
+      f.specialForm = 'yoga';
+      f.formTimer = 1.3;
+      f.reflectTimer = 1.25;
+      f.armorTimer = 1.25;
+      f.vx = 0;
+      f.vy = 0;
+      f.hp = Math.min(f.maxHp, f.hp + 12);
+      emitEvent(state, 'skill_yoga', f.x, f.y - 80, f.slot, '#14B8A6', 1.2);
+      emitEvent(state, 'heal', f.x, f.y - 90, f.slot, '#34D399', 1.0);
+      addCallout(state, f.x, f.y - 160, 'NAMASTE +12 HP', '#34D399', 1.15, 1.05);
+      break;
+    }
+  }
+}
+
+function startUltimate(state: MatchState, f: FighterState): void {
+  const spec = getFighterSpec(f.fighterId);
+  f.energy = 0;
+  f.action = 'ult';
+  f.actionDuration = 0.75;
+  f.actionTimer = 0.75;
+  f.actionHitApplied = false;
+  f.invulnTimer = 0.55;
+  f.vx = 0;
+
+  state.hitstopTimer = 0.12;
+  state.ultFlashTimer = 0.75;
+  state.ultFlashColor = spec.accentColor;
+  state.ultBannerText = `${spec.name.toUpperCase()} · ${spec.ultimate.name.toUpperCase()}`;
+  state.ultBannerSlot = f.slot;
+  state.shakeTrauma = clamp(state.shakeTrauma + 0.65, 0, 1);
+
+  emitEvent(state, 'ult_cast', f.x, f.y - 90, f.slot, spec.accentColor, 1.6);
+  addCallout(state, f.x, f.y - 170, spec.ultimate.shortName.toUpperCase() + '!', spec.accentColor, 1.4, 1.3);
+
+  switch (f.fighterId) {
+    case 'chi_nho': {
+      f.vx = f.facing * 420;
+      spawnProjectile(state, {
+        ownerSlot: f.slot,
+        kind: 'mega_scissor',
+        x: f.x + f.facing * 80,
+        y: f.y - 78,
+        vx: f.facing * 680,
+        vy: 0,
+        radius: 74,
+        damage: 34,
+        knockbackX: f.facing * 560,
+        knockbackY: -380,
+        ttl: 1.15,
+        piercing: true,
+        dotInterval: 0,
+        color: '#E11D48',
+        secondaryColor: '#F8FAFC',
+      });
+      break;
+    }
+    case 'thu_nginh': {
+      emitEvent(state, 'skill_fart', f.x, f.y - 60, f.slot, '#84CC16', 1.8);
+      spawnProjectile(state, {
+        ownerSlot: f.slot,
+        kind: 'fart_tsunami',
+        x: f.x + f.facing * 85,
+        y: GROUND_Y - 78,
+        vx: f.facing * 420,
+        vy: 0,
+        radius: 95,
+        damage: 11,
+        knockbackX: f.facing * 380,
+        knockbackY: -260,
+        ttl: 2.3,
+        piercing: true,
+        dotInterval: 0.35,
+        label: 'THÚI KINH HOÀNG!',
+        color: '#65A30D',
+        secondaryColor: '#D9F99D',
+        slowAmount: 2.2,
+      });
+      break;
+    }
+    case 'chanh_tho': {
+      f.speedBuffTimer = 5.0;
+      f.specialForm = 'sprint';
+      f.formTimer = 5.0;
+      f.vx = f.facing * 880;
+      emitEvent(state, 'skill_sprint', f.x, f.y - 50, f.slot, '#0284C7', 1.6);
+      for (let i = 0; i < 3; i++) {
+        spawnProjectile(state, {
+          ownerSlot: f.slot,
+          kind: 'wind_gust',
+          x: f.x + f.facing * (50 + i * 70),
+          y: f.y - 45 - i * 32,
+          vx: f.facing * (760 + i * 90),
+          vy: 0,
+          radius: 44,
+          damage: 13,
+          knockbackX: f.facing * 420,
+          knockbackY: -240,
+          ttl: 1.0,
+          piercing: true,
+          dotInterval: 0,
+          color: '#FFFFFF',
+          secondaryColor: '#38BDF8',
+        });
+      }
+      break;
+    }
+    case 'bo_khang': {
+      emitEvent(state, 'skill_sing', f.x, f.y - 100, f.slot, '#F59E0B', 1.8);
+      spawnProjectile(state, {
+        ownerSlot: f.slot,
+        kind: 'sonic_beam',
+        x: f.x + f.facing * 120,
+        y: f.y - 84,
+        vx: f.facing * 620,
+        vy: 0,
+        radius: 76,
+        damage: 35,
+        knockbackX: f.facing * 580,
+        knockbackY: -340,
+        ttl: 1.2,
+        piercing: true,
+        dotInterval: 0,
+        label: 'Ố Ồ Ô Ô~ ♪♫',
+        color: '#F59E0B',
+        secondaryColor: '#F43F5E',
+      });
+      break;
+    }
+    case 'james_jesp': {
+      emitEvent(state, 'skill_lie', f.x, f.y - 90, f.slot, '#7C3AED', 1.6);
+      spawnProjectile(state, {
+        ownerSlot: f.slot,
+        kind: 'lie_tornado',
+        x: f.x + f.facing * 80,
+        y: GROUND_Y - 82,
+        vx: f.facing * 390,
+        vy: 0,
+        radius: 86,
+        damage: 11,
+        knockbackX: f.facing * 300,
+        knockbackY: -320,
+        ttl: 2.2,
+        piercing: true,
+        dotInterval: 0.35,
+        label: 'CHÉM GIÓ CẤP 12!',
+        color: '#7C3AED',
+        secondaryColor: '#E9D5FF',
+        confuseDuration: 2.5,
+      });
+      break;
+    }
+    case 'bu_ngao': {
+      f.specialForm = 'tire';
+      f.formTimer = 1.25;
+      f.actionDuration = 1.1;
+      f.actionTimer = 1.1;
+      f.armorTimer = 1.1;
+      f.vx = f.facing * 840;
+      emitEvent(state, 'skill_tire', f.x, f.y - 50, f.slot, '#EA580C', 1.7);
+      spawnProjectile(state, {
+        ownerSlot: f.slot,
+        kind: 'tire_shockwave',
+        x: f.x + f.facing * 70,
+        y: GROUND_Y - 48,
+        vx: f.facing * 660,
+        vy: 0,
+        radius: 68,
+        damage: 24,
+        knockbackX: f.facing * 560,
+        knockbackY: -360,
+        ttl: 1.2,
+        piercing: true,
+        dotInterval: 0,
+        color: '#F97316',
+        secondaryColor: '#1E293B',
+      });
+      break;
+    }
+    case 'dat_mit': {
+      f.specialForm = 'grandpa';
+      f.formTimer = 3.5;
+      f.hp = Math.min(f.maxHp, f.hp + 14);
+      emitEvent(state, 'heal', f.x, f.y - 90, f.slot, '#34D399', 1.2);
+      emitEvent(state, 'skill_grandpa', f.x, f.y - 80, f.slot, '#D97706', 1.5);
+      spawnProjectile(state, {
+        ownerSlot: f.slot,
+        kind: 'stroller',
+        x: f.x + f.facing * 70,
+        y: GROUND_Y - 46,
+        vx: f.facing * 490,
+        vy: 0,
+        radius: 52,
+        damage: 20,
+        knockbackX: f.facing * 480,
+        knockbackY: -300,
+        ttl: 1.9,
+        piercing: true,
+        dotInterval: 0,
+        label: 'SIÊU XE NÔI!',
+        color: '#D97706',
+        secondaryColor: '#38BDF8',
+      });
+      for (let i = 0; i < 3; i++) {
+        spawnProjectile(state, {
+          ownerSlot: f.slot,
+          kind: 'milk_bottle',
+          x: f.x + f.facing * (45 + i * 25),
+          y: f.y - 120 - i * 18,
+          vx: f.facing * (360 + i * 110),
+          vy: -340 - i * 50,
+          radius: 26,
+          damage: 9,
+          knockbackX: f.facing * 260,
+          knockbackY: -220,
+          ttl: 1.8,
+          piercing: false,
+          dotInterval: 0,
+          color: '#FEF3C7',
+          secondaryColor: '#F59E0B',
+          gravity: 880,
+          bounceGround: true,
+        });
+      }
+      break;
+    }
+    case 'than_lan': {
+      emitEvent(state, 'skill_bomb', f.x, f.y - 85, f.slot, '#EA580C', 1.8);
+      const phrases = ['BÙM!', 'ĐÙNG!', 'NỔ TUNG!', 'TOANG!', 'SIÊU BOM!'];
+      phrases.forEach((phrase, idx) => {
+        spawnProjectile(state, {
+          ownerSlot: f.slot,
+          kind: 'word_bomb',
+          x: f.x + f.facing * 45,
+          y: f.y - 95,
+          vx: f.facing * (280 + idx * 115),
+          vy: -360 - idx * 35,
+          radius: 42,
+          damage: 11,
+          knockbackX: f.facing * 350,
+          knockbackY: -310,
+          ttl: 1.35 + idx * 0.12,
+          piercing: false,
+          dotInterval: 0,
+          label: phrase,
+          color: '#DC2626',
+          secondaryColor: '#FDE047',
+          gravity: 960,
+          explodeOnEnd: true,
+        });
+      });
+      break;
+    }
+    case 'o_chan': {
+      emitEvent(state, 'skill_fangirl', f.x, f.y - 85, f.slot, '#EC4899', 1.7);
+      for (let i = 0; i < 4; i++) {
+        spawnProjectile(state, {
+          ownerSlot: f.slot,
+          kind: 'fangirl_rush',
+          x: clamp(f.x + f.facing * (55 - i * 55), ARENA_LEFT, ARENA_RIGHT),
+          y: GROUND_Y - 56,
+          vx: f.facing * (480 + i * 55),
+          vy: 0,
+          radius: 40,
+          damage: 11,
+          knockbackX: f.facing * 300,
+          knockbackY: -260,
+          ttl: 1.9,
+          piercing: false,
+          dotInterval: 0,
+          label: `EM GÁI #${i + 1}`,
+          color: i % 2 === 0 ? '#EC4899' : '#F43F5E',
+          secondaryColor: '#FDE047',
+        });
+      }
+      break;
+    }
+    case 'lay': {
+      f.specialForm = 'yoga';
+      f.formTimer = 1.6;
+      f.hp = Math.min(f.maxHp, f.hp + 10);
+      emitEvent(state, 'skill_aerobics', f.x, f.y - 90, f.slot, '#14B8A6', 1.7);
+      emitEvent(state, 'heal', f.x, f.y - 95, f.slot, '#34D399', 1.1);
+      [-1, 1].forEach((dir) => {
+        spawnProjectile(state, {
+          ownerSlot: f.slot,
+          kind: 'disco_wave',
+          x: f.x + dir * 55,
+          y: GROUND_Y - 65,
+          vx: dir * 560,
+          vy: 0,
+          radius: 68,
+          damage: 28,
+          knockbackX: dir * 520,
+          knockbackY: -360,
+          ttl: 1.25,
+          piercing: true,
+          dotInterval: 0,
+          label: 'DISCO YOGA!',
+          color: '#14B8A6',
+          secondaryColor: '#F472B6',
+        });
+      });
+      break;
+    }
+  }
+}
+
+function stepFighter(
+  state: MatchState,
+  f: FighterState,
+  opp: FighterState,
+  rawInput: InputState,
+  dt: number
+): void {
+  const spec = getFighterSpec(f.fighterId);
+
+  // Confuse flips left/right while active (James Jesp signature!)
+  const input: InputState =
+    f.confuseTimer > 0
+      ? { ...rawInput, left: rawInput.right, right: rawInput.left }
+      : rawInput;
+
+  const justPressed = {
+    jump: input.jump && !f.prevInput.jump,
+    dash: input.dash && !f.prevInput.dash,
+    attack: input.attack && !f.prevInput.attack,
+    skill1: input.skill1 && !f.prevInput.skill1,
+    skill2: input.skill2 && !f.prevInput.skill2,
+    ult: input.ult && !f.prevInput.ult,
+  };
+
+  // Cooldowns & timers
+  f.cdSkill1 = Math.max(0, f.cdSkill1 - dt);
+  f.cdSkill2 = Math.max(0, f.cdSkill2 - dt);
+  f.cdDash = Math.max(0, f.cdDash - dt);
+  f.invulnTimer = Math.max(0, f.invulnTimer - dt);
+  f.hitFlashTimer = Math.max(0, f.hitFlashTimer - dt);
+  f.armorTimer = Math.max(0, f.armorTimer - dt);
+  f.reflectTimer = Math.max(0, f.reflectTimer - dt);
+  f.speedBuffTimer = Math.max(0, f.speedBuffTimer - dt);
+  f.slowTimer = Math.max(0, f.slowTimer - dt);
+  f.confuseTimer = Math.max(0, f.confuseTimer - dt);
+  if (f.formTimer > 0) {
+    f.formTimer = Math.max(0, f.formTimer - dt);
+    if (f.formTimer === 0) f.specialForm = 'none';
+  }
+  if (f.comboResetTimer > 0) {
+    f.comboResetTimer = Math.max(0, f.comboResetTimer - dt);
+    if (f.comboResetTimer === 0) f.comboCount = 0;
+  }
+
+  // Smoothly damp squash & stretch back to 1
+  const damp = 1 - Math.exp(-16 * dt);
+  f.squashX += (1 - f.squashX) * damp;
+  f.squashY += (1 - f.squashY) * damp;
+
+  // Coyote time & jump buffer
+  if (f.grounded) {
+    f.coyoteTimer = 0.09;
+  } else {
+    f.coyoteTimer = Math.max(0, f.coyoteTimer - dt);
+  }
+  if (justPressed.jump) {
+    f.jumpBufferedTimer = 0.12;
+  } else {
+    f.jumpBufferedTimer = Math.max(0, f.jumpBufferedTimer - dt);
+  }
+
+  // Input buffers for snappy fighting game feel
+  f.attackBufferedTimer = justPressed.attack ? 0.1 : Math.max(0, (f.attackBufferedTimer ?? 0) - dt);
+  f.skill1BufferedTimer = justPressed.skill1 ? 0.12 : Math.max(0, (f.skill1BufferedTimer ?? 0) - dt);
+  f.skill2BufferedTimer = justPressed.skill2 ? 0.12 : Math.max(0, (f.skill2BufferedTimer ?? 0) - dt);
+  f.ultBufferedTimer = justPressed.ult ? 0.15 : Math.max(0, (f.ultBufferedTimer ?? 0) - dt);
+  f.parryTimer = Math.max(0, (f.parryTimer ?? 0) - dt);
+  if (input.block && !f.prevInput.block && f.grounded) {
+    f.parryTimer = 0.16;
+  }
+
+  // Passive slight Nộ regen while fighting
+  if (state.phase === 'fighting' && f.action !== 'ko') {
+    f.energy = clamp(f.energy + dt * 2.2, 0, f.maxEnergy);
+  }
+
+  // Handle active timed actions
+  if (f.actionTimer > 0) {
+    f.actionTimer = Math.max(0, f.actionTimer - dt);
+    const progress = f.actionDuration > 0 ? 1 - f.actionTimer / f.actionDuration : 1;
+
+    // Melee hit windows (3-hit combo chain!)
+    if (f.action === 'attack' && !f.actionHitApplied && progress >= 0.28 && progress <= 0.72) {
+      const dist = Math.abs(opp.x - f.x);
+      const dy = Math.abs(opp.y - f.y);
+      const inFront = (opp.x - f.x) * f.facing >= -28;
+      if (dist <= spec.attackRange + (f.comboStep === 2 ? 14 : 0) && dy <= 98 && inFront) {
+        f.actionHitApplied = true;
+        const isFinisher = f.comboStep === 2;
+        const dmg = spec.attackDamage + (isFinisher ? 5 : f.comboStep === 1 ? 2 : 0);
+        applyDamage(
+          state,
+          f.slot,
+          opp,
+          dmg,
+          f.facing * (isFinisher ? 390 : f.comboStep === 1 ? 230 : 170),
+          isFinisher ? -310 : f.comboStep === 1 ? -90 : 0,
+          isFinisher,
+          isFinisher ? { callout: 'DỨT ĐIỂM!', color: '#FBBF24' } : undefined
+        );
+      }
+    }
+
+    // Combo cancel window: normal attack hit can cancel directly into Skill 1, Skill 2, or Ult!
+    if (state.phase === 'fighting' && f.action === 'attack' && f.actionHitApplied) {
+      if ((f.ultBufferedTimer ?? 0) > 0 && f.energy >= f.maxEnergy) {
+        f.ultBufferedTimer = 0;
+        startUltimate(state, f);
+      } else if ((f.skill1BufferedTimer ?? 0) > 0 && f.cdSkill1 <= 0) {
+        f.skill1BufferedTimer = 0;
+        startSkill1(state, f, opp);
+      } else if ((f.skill2BufferedTimer ?? 0) > 0 && f.cdSkill2 <= 0) {
+        f.skill2BufferedTimer = 0;
+        startSkill2(state, f, opp);
+      }
+    }
+
+    // Contact-based special moves
+    if (f.action === 'skill1' && !f.actionHitApplied && progress >= 0.22 && progress <= 0.85) {
+      const dist = Math.abs(opp.x - f.x);
+      const dy = Math.abs(opp.y - f.y);
+      if (f.fighterId === 'chanh_tho' && dist <= 92 && dy <= 95) {
+        f.actionHitApplied = true;
+        applyDamage(state, f.slot, opp, 15, f.facing * 410, -240, true, {
+          callout: 'VÈO! ADIZERO!',
+          color: '#38BDF8',
+        });
+      } else if (f.fighterId === 'bu_ngao' && dist <= 92 && dy <= 90) {
+        f.actionHitApplied = true;
+        applyDamage(state, f.slot, opp, 17, f.facing * 450, -310, true, {
+          callout: 'CÁN BẸP!',
+          color: '#94A3B8',
+        });
+      } else if (f.fighterId === 'chi_nho' && dist <= 105 && dy <= 95) {
+        f.actionHitApplied = true;
+        applyDamage(state, f.slot, opp, 12, f.facing * 310, -210, true, {
+          callout: 'CẮT NGỌT!',
+          color: '#F43F5E',
+        });
+      } else if (f.fighterId === 'dat_mit' && dist <= 104 && dy <= 95) {
+        f.actionHitApplied = true;
+        applyDamage(state, f.slot, opp, 12, f.facing * 340, -240, true, {
+          callout: 'QUƠ GẬY!',
+          color: '#FCD34D',
+        });
+      } else if (f.fighterId === 'lay' && dist <= 95 && dy <= 95) {
+        f.actionHitApplied = true;
+        applyDamage(state, f.slot, opp, 14, f.facing * 380, -250, true, {
+          callout: 'HÚC BỤNG!',
+          color: '#2DD4BF',
+        });
+      }
+    }
+
+    // Skill 2 bursts
+    if (f.action === 'skill2' && !f.actionHitApplied) {
+      if (f.fighterId === 'chi_nho' && progress >= 0.72) {
+        f.actionHitApplied = true;
+        state.shakeTrauma = clamp(state.shakeTrauma + 0.35, 0, 1);
+        if (Math.abs(opp.x - f.x) <= 165 && Math.abs(opp.y - f.y) <= 120) {
+          const dir = opp.x >= f.x ? 1 : -1;
+          applyDamage(state, f.slot, opp, 16, dir * 480, -360, true, {
+            callout: 'CƠ BẮP BÙNG NỔ!',
+            color: '#FBBF24',
+          });
+        }
+      } else if (f.fighterId === 'james_jesp' && progress >= 0.35) {
+        f.actionHitApplied = true;
+        if (Math.abs(opp.x - f.x) <= 120 && Math.abs(opp.y - f.y) <= 100) {
+          applyDamage(state, f.slot, opp, 12, f.facing * 300, -220, false, {
+            callout: 'BỊ LỪA RỒI!',
+            color: '#A855F7',
+            confuse: 1.2,
+          });
+        }
+      } else if (f.fighterId === 'bu_ngao' && f.grounded && progress >= 0.45) {
+        f.actionHitApplied = true;
+        state.shakeTrauma = clamp(state.shakeTrauma + 0.45, 0, 1);
+        [-1, 1].forEach((dir) => {
+          spawnProjectile(state, {
+            ownerSlot: f.slot,
+            kind: 'tire_shockwave',
+            x: f.x + dir * 48,
+            y: GROUND_Y - 26,
+            vx: dir * 460,
+            vy: 0,
+            radius: 36,
+            damage: 14,
+            knockbackX: dir * 380,
+            knockbackY: -280,
+            ttl: 0.55,
+            piercing: false,
+            dotInterval: 0,
+            color: '#64748B',
+            secondaryColor: '#FACC15',
+          });
+        });
+      }
+    }
+
+    // Ultimate contact hits for dash/tire ults
+    if (f.action === 'ult' && !f.actionHitApplied && progress >= 0.25 && progress <= 0.8) {
+      if ((f.fighterId === 'bu_ngao' || f.fighterId === 'chanh_tho') && Math.abs(opp.x - f.x) <= 110) {
+        f.actionHitApplied = true;
+        applyDamage(state, f.slot, opp, 22, f.facing * 560, -360, true);
+      }
+    }
+
+    // End of action
+    if (f.actionTimer === 0 && f.action !== 'ko' && f.action !== 'victory') {
+      f.action = f.grounded ? 'idle' : 'jump';
+    }
+  }
+
+  // Player controls during fighting phase
+  if (state.phase === 'fighting' && canAct(f)) {
+    // Auto-face opponent when idle/walking/blocking
+    if (Math.abs(opp.x - f.x) > 8) {
+      f.facing = opp.x >= f.x ? 1 : -1;
+    }
+
+    if (((f.ultBufferedTimer ?? 0) > 0 || justPressed.ult) && f.energy >= f.maxEnergy) {
+      f.ultBufferedTimer = 0;
+      startUltimate(state, f);
+    } else if (((f.skill1BufferedTimer ?? 0) > 0 || justPressed.skill1) && f.cdSkill1 <= 0) {
+      f.skill1BufferedTimer = 0;
+      startSkill1(state, f, opp);
+    } else if (((f.skill2BufferedTimer ?? 0) > 0 || justPressed.skill2) && f.cdSkill2 <= 0) {
+      f.skill2BufferedTimer = 0;
+      startSkill2(state, f, opp);
+    } else if ((f.attackBufferedTimer ?? 0) > 0 || justPressed.attack) {
+      f.attackBufferedTimer = 0;
+      startNormalAttack(state, f);
+    } else if (justPressed.dash && f.cdDash <= 0) {
+      const moveDir = input.right ? 1 : input.left ? -1 : f.facing;
+      f.facing = moveDir;
+      f.cdDash = 1.1;
+      f.action = 'dash';
+      f.actionDuration = 0.22;
+      f.actionTimer = 0.22;
+      f.invulnTimer = 0.16;
+      f.vx = moveDir * 720;
+      f.squashX = 1.25;
+      f.squashY = 0.82;
+      emitEvent(state, 'dash', f.x, f.y - 30, f.slot, '#E2E8F0', 0.8);
+    } else if (input.block && f.grounded) {
+      f.action = 'block';
+      f.vx *= Math.exp(-18 * dt);
+    } else {
+      const speedMult =
+        (f.speedBuffTimer > 0 ? 1.42 : 1) * (f.slowTimer > 0 ? 0.58 : 1);
+      const moveSpeed = spec.moveSpeed * speedMult;
+      const moveDir = (input.right ? 1 : 0) - (input.left ? 1 : 0);
+
+      if (moveDir !== 0) {
+        f.vx = moveDir * moveSpeed;
+        if (f.grounded) f.action = 'walk';
+      } else {
+        f.vx *= Math.exp(-20 * dt);
+        if (Math.abs(f.vx) < 8) f.vx = 0;
+        if (f.grounded) f.action = 'idle';
+      }
+
+      // Jump with coyote & input buffering
+      if (f.jumpBufferedTimer > 0 && f.coyoteTimer > 0) {
+        f.vy = -spec.jumpForce * (f.speedBuffTimer > 0 ? 1.08 : 1);
+        f.grounded = false;
+        f.coyoteTimer = 0;
+        f.jumpBufferedTimer = 0;
+        f.action = 'jump';
+        f.squashX = 0.84;
+        f.squashY = 1.18;
+        emitEvent(state, 'jump', f.x, f.y, f.slot, '#CBD5E1', 0.7);
+      }
+    }
+  } else if (f.action === 'hurt' || f.action === 'ko' || f.action === 'attack') {
+    // Friction during non-controlled states
+    if (f.grounded) {
+      f.vx *= Math.exp(-10 * dt);
+    }
+  }
+
+  // Variable jump height cut when jump key released early
+  if (!input.jump && f.prevInput.jump && f.vy < -220 && f.action === 'jump') {
+    f.vy *= 0.48;
+  }
+
+  // Yoga float holds altitude gently
+  if (f.specialForm === 'yoga' && f.action === 'skill2') {
+    f.y += (GROUND_Y - 58 - f.y) * Math.min(1, dt * 8);
+    f.vy = 0;
+    f.grounded = false;
+  } else {
+    // Gravity & position integration
+    const prevX = f.x;
+    f.vy += GRAVITY * dt;
+    f.x += f.vx * dt;
+    f.y += f.vy * dt;
+
+    // Walk gait synced to actual horizontal distance traveled
+    if (f.grounded) {
+      f.walkCycle += Math.abs(f.x - prevX) * 0.065;
+    }
+
+    // Ground collision
+    if (f.y >= GROUND_Y) {
+      if (!f.grounded && f.vy > 220) {
+        f.squashX = 1.22;
+        f.squashY = 0.78;
+      }
+      f.y = GROUND_Y;
+      f.vy = 0;
+      f.grounded = true;
+      if (f.action === 'jump') {
+        f.action = Math.abs(f.vx) > 20 ? 'walk' : 'idle';
+      }
+    }
+  }
+
+  // Arena walls (tire bounce on wall!)
+  if (f.x < ARENA_LEFT) {
+    f.x = ARENA_LEFT;
+    if (f.specialForm === 'tire' && Math.abs(f.vx) > 200) {
+      f.vx = -f.vx * 0.75;
+      f.facing = 1;
+    } else {
+      f.vx = Math.max(0, f.vx);
+    }
+  } else if (f.x > ARENA_RIGHT) {
+    f.x = ARENA_RIGHT;
+    if (f.specialForm === 'tire' && Math.abs(f.vx) > 200) {
+      f.vx = -f.vx * 0.75;
+      f.facing = -1;
+    } else {
+      f.vx = Math.min(0, f.vx);
+    }
+  }
+
+  f.prevInput = { ...input };
+}
+
+function resolveFighterPushApart(f0: FighterState, f1: FighterState): void {
+  if (f0.action === 'ko' || f1.action === 'ko') return;
+  if (f0.action === 'dash' || f1.action === 'dash') return;
+  if (f0.specialForm === 'sprint' || f1.specialForm === 'sprint') return;
+  const minSep = 54;
+  const dx = f1.x - f0.x;
+  const dy = Math.abs(f1.y - f0.y);
+  if (Math.abs(dx) < minSep && dy < 75) {
+    const overlap = (minSep - Math.abs(dx)) * 0.5;
+    const dir = dx >= 0 ? 1 : -1;
+    f0.x = clamp(f0.x - dir * overlap, ARENA_LEFT, ARENA_RIGHT);
+    f1.x = clamp(f1.x + dir * overlap, ARENA_LEFT, ARENA_RIGHT);
+  }
+}
+
+function stepProjectiles(state: MatchState, dt: number): void {
+  const remaining: ProjectileState[] = [];
+
+  for (const p of state.projectiles) {
+    p.ttl -= dt;
+    if (p.gravity) {
+      p.vy += p.gravity * dt;
+    }
+    p.x += p.vx * dt;
+    p.y += p.vy * dt;
+
+    // Ground bounce or detonation
+    if (p.y > GROUND_Y - 18) {
+      if (p.bounceGround) {
+        p.y = GROUND_Y - 18;
+        p.vy = -Math.abs(p.vy) * 0.65;
+      } else if (p.kind === 'word_bomb') {
+        p.y = GROUND_Y - 18;
+        p.ttl = 0;
+      } else {
+        p.y = GROUND_Y - 18;
+      }
+    }
+
+    // Fart cloud slows down gently
+    if (p.kind === 'fart_cloud') {
+      p.vx *= Math.exp(-2.2 * dt);
+    }
+
+    const targetSlot: 0 | 1 = p.ownerSlot === 0 ? 1 : 0;
+    const target = state.fighters[targetSlot];
+
+    // Check collision with target fighter body (center around y - 62)
+    const dx = target.x - p.x;
+    const dy = target.y - 62 - p.y;
+    const hitDist = p.radius + 32;
+    const overlaps = dx * dx + dy * dy <= hitDist * hitDist;
+
+    let consumed = false;
+
+    if (overlaps && target.action !== 'ko' && state.phase === 'fighting') {
+      // Lầy Yoga reflection!
+      if (target.reflectTimer > 0 && p.kind !== 'fart_cloud' && p.kind !== 'word_mine') {
+        p.ownerSlot = targetSlot;
+        p.vx = -p.vx * 1.15;
+        p.hitSlots = [];
+        p.ttl = Math.max(p.ttl, 0.9);
+        emitEvent(state, 'reflect', p.x, p.y, targetSlot, '#2DD4BF', 1.2);
+        addCallout(state, target.x, target.y - 155, 'PHẢN ĐÒN YOGA!', '#2DD4BF', 0.95);
+      } else if (p.dotInterval > 0) {
+        p.dotTimer -= dt;
+        if (p.dotTimer <= 0) {
+          p.dotTimer = p.dotInterval;
+          applyDamage(state, p.ownerSlot, target, p.damage, p.knockbackX, p.knockbackY, false, {
+            slow: p.slowAmount,
+            confuse: p.confuseDuration,
+            callout: p.kind === 'fart_cloud' || p.kind === 'fart_tsunami' ? 'ỌE! THÚI!' : undefined,
+            color: p.color,
+          });
+        }
+      } else if (!p.hitSlots.includes(targetSlot)) {
+        p.hitSlots.push(targetSlot);
+        const heavy =
+          p.damage >= 14 ||
+          p.kind === 'word_bomb' ||
+          p.kind === 'word_mine' ||
+          p.kind === 'mega_scissor' ||
+          p.kind === 'sonic_beam';
+
+        applyDamage(state, p.ownerSlot, target, p.damage, p.knockbackX, p.knockbackY, heavy, {
+          slow: p.slowAmount,
+          confuse: p.confuseDuration,
+          callout:
+            p.kind === 'word_bomb' || p.kind === 'word_mine'
+              ? 'BÙM!'
+              : p.kind === 'lie_bubble'
+                ? 'LOẠN PHÍM!'
+                : p.kind === 'fangirl_rush'
+                  ? 'A~ ĐẸP TRAI QUÁ!'
+                  : undefined,
+          color: p.color,
+        });
+
+        if (p.kind === 'word_bomb' || p.kind === 'word_mine') {
+          emitEvent(state, 'skill_bomb', p.x, p.y, p.ownerSlot, '#EA580C', 1.5);
+          state.shakeTrauma = clamp(state.shakeTrauma + 0.4, 0, 1);
+        }
+
+        if (!p.piercing) {
+          consumed = true;
+        }
+      }
+    }
+
+    // Explode on timeout for bombs/mines
+    if (!consumed && p.ttl <= 0 && p.explodeOnEnd) {
+      emitEvent(state, 'skill_bomb', p.x, p.y, p.ownerSlot, '#F97316', 1.4);
+      addCallout(state, p.x, p.y - 45, 'BÙM!', '#FB923C', 0.85, 1.2);
+      state.shakeTrauma = clamp(state.shakeTrauma + 0.35, 0, 1);
+      const blastDist = Math.hypot(target.x - p.x, target.y - 62 - p.y);
+      if (blastDist <= p.radius + 78 && !p.hitSlots.includes(targetSlot)) {
+        const dir = target.x >= p.x ? 1 : -1;
+        applyDamage(state, p.ownerSlot, target, p.damage, dir * 380, -340, true, {
+          callout: 'NỔ BANH XÁC!',
+          color: '#F97316',
+        });
+      }
+      consumed = true;
+    }
+
+    const inBounds = p.x >= ARENA_LEFT - 140 && p.x <= ARENA_RIGHT + 140;
+    if (!consumed && p.ttl > 0 && inBounds) {
+      remaining.push(p);
+    }
+  }
+
+  state.projectiles = remaining;
+}
+
+export function stepMatch(
+  state: MatchState,
+  inputs: [InputState, InputState],
+  rawDt: number
+): MatchEvent[] {
+  const dt = Math.min(Math.max(rawDt, 0), 0.05);
+  state.events = [];
+  state.tick += 1;
+
+  // Real-time visual timers tick even during hitstop
+  state.shakeTrauma = Math.max(0, state.shakeTrauma - dt * 2.2);
+  state.ultFlashTimer = Math.max(0, state.ultFlashTimer - dt);
+
+  for (const f of state.fighters) {
+    f.hitFlashTimer = Math.max(0, f.hitFlashTimer - dt);
+  }
+
+  // Update comic callouts
+  state.callouts = state.callouts.filter((c) => {
+    c.ttl -= dt;
+    c.y -= dt * 36;
+    return c.ttl > 0;
+  });
+
+  // Hitstop freeze
+  if (state.hitstopTimer > 0) {
+    state.hitstopTimer = Math.max(0, state.hitstopTimer - dt);
+    return state.events;
+  }
+
+  // Phase machine
+  if (state.phase === 'countdown') {
+    state.phaseTimer -= dt;
+    // Allow idle animation & gravity settle
+    stepFighter(state, state.fighters[0], state.fighters[1], emptyInput(), dt);
+    stepFighter(state, state.fighters[1], state.fighters[0], emptyInput(), dt);
+    if (state.phaseTimer <= 0) {
+      state.phase = 'fighting';
+      state.phaseTimer = 0;
+      addCallout(state, ARENA_WIDTH / 2, GROUND_Y - 210, 'CHIẾN!', '#EF4444', 0.9, 1.6);
+      emitEvent(state, 'round_start', ARENA_WIDTH / 2, GROUND_Y - 140);
+    }
+    return state.events;
+  }
+
+  if (state.phase === 'fighting') {
+    state.roundTimer = Math.max(0, state.roundTimer - dt);
+    stepFighter(state, state.fighters[0], state.fighters[1], inputs[0], dt);
+    stepFighter(state, state.fighters[1], state.fighters[0], inputs[1], dt);
+    resolveFighterPushApart(state.fighters[0], state.fighters[1]);
+    stepProjectiles(state, dt);
+
+    // Timeout resolution
+    if (state.roundTimer <= 0 && state.phase === 'fighting') {
+      const p0Ratio = state.fighters[0].hp / state.fighters[0].maxHp;
+      const p1Ratio = state.fighters[1].hp / state.fighters[1].maxHp;
+      if (p0Ratio > p1Ratio) {
+        state.wins[0] += 1;
+        state.roundWinnerSlot = 0;
+        state.fighters[0].action = 'victory';
+      } else if (p1Ratio > p0Ratio) {
+        state.wins[1] += 1;
+        state.roundWinnerSlot = 1;
+        state.fighters[1].action = 'victory';
+      } else {
+        state.roundWinnerSlot = 'draw';
+      }
+      state.phase = 'round_end';
+      state.phaseTimer = 2.3;
+      addCallout(state, ARENA_WIDTH / 2, GROUND_Y - 200, 'HẾT GIỜ!', '#F59E0B', 1.6, 1.5);
+    }
+    return state.events;
+  }
+
+  if (state.phase === 'round_end') {
+    state.phaseTimer -= dt;
+    // Let KO arc settle
+    stepFighter(state, state.fighters[0], state.fighters[1], emptyInput(), dt);
+    stepFighter(state, state.fighters[1], state.fighters[0], emptyInput(), dt);
+    if (state.phaseTimer <= 0) {
+      if (state.wins[0] >= WINS_NEEDED || state.wins[1] >= WINS_NEEDED) {
+        state.phase = 'match_end';
+        state.winnerSlot = state.wins[0] >= WINS_NEEDED ? 0 : 1;
+        emitEvent(state, 'victory', ARENA_WIDTH / 2, GROUND_Y - 120, state.winnerSlot);
+      } else {
+        state.round += 1;
+        resetForNextRound(state);
+      }
+    }
+    return state.events;
+  }
+
+  // match_end
+  stepFighter(state, state.fighters[0], state.fighters[1], emptyInput(), dt);
+  stepFighter(state, state.fighters[1], state.fighters[0], emptyInput(), dt);
+  return state.events;
+}

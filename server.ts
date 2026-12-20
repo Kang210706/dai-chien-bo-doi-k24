@@ -611,7 +611,8 @@ async function startServer(): Promise<void> {
       }
 
       room.broadcastCounter += 1;
-      const shouldBroadcast = room.broadcastCounter >= 1 || room.pendingEvents.length > 0 || room.match.phase === 'match_end';
+      // Broadcast at 30Hz (every 2 ticks) or immediately on events to avoid TCP bufferbloat on mobile 4G/WiFi!
+      const shouldBroadcast = room.broadcastCounter >= 2 || room.pendingEvents.length > 0 || room.match.phase === 'match_end';
 
       if (shouldBroadcast) {
         room.broadcastCounter = 0;
@@ -622,7 +623,10 @@ async function startServer(): Promise<void> {
         };
         const serialized = JSON.stringify(payload);
         for (const p of room.players) {
-          if (p && p.ws.readyState === WebSocket.OPEN) p.ws.send(serialized);
+          // Drop stale snapshot if a mobile socket is temporarily congested (>16KB queued)
+          if (p && p.ws.readyState === WebSocket.OPEN && p.ws.bufferedAmount <= 16384) {
+            p.ws.send(serialized);
+          }
         }
         room.pendingEvents = [];
       }

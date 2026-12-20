@@ -332,7 +332,8 @@ export default function App() {
     const client = new RoomSocketClient(
       (msg: ServerMessage) => {
         if (msg.type === 'server_pong') {
-          pingMsRef.current = Math.max(1, Math.round(performance.now() - msg.ts));
+          const rtt = Math.max(1, Math.round(performance.now() - msg.ts));
+          pingMsRef.current = pingMsRef.current === null ? rtt : Math.round(pingMsRef.current * 0.6 + rtt * 0.4);
           return;
         }
         if (msg.type === 'room_error') {
@@ -403,16 +404,18 @@ export default function App() {
               const driftX = Math.abs(cur.x - prev.x);
               const driftY = Math.abs(cur.y - prev.y);
               if (cur.slot === mySlot) {
-                if (driftX < 65 && driftY < 65 && (cur.action === 'idle' || cur.action === 'walk' || cur.action === 'jump')) {
-                  // Keep local forward prediction smooth; only gently blend tiny drift toward server
-                  cur.x = prev.x + (cur.x - prev.x) * 0.14;
-                  cur.y = prev.y + (cur.y - prev.y) * 0.18;
-                  cur.vy = prev.vy + (cur.vy - prev.vy) * 0.25;
+                // Preserve local prevInput so server snapshots never cause phantom double-jumps!
+                cur.prevInput = prev.prevInput;
+                // Wide mobile-4G tolerance prevents rubber-band snaps while smoothly correcting drift
+                if (driftX < 140 && driftY < 110 && (cur.action === 'idle' || cur.action === 'walk' || cur.action === 'jump')) {
+                  cur.x = prev.x + (cur.x - prev.x) * 0.09;
+                  cur.y = prev.y + (cur.y - prev.y) * 0.12;
+                  cur.vy = prev.vy + (cur.vy - prev.vy) * 0.2;
                   cur.walkCycle = prev.walkCycle;
                 }
-              } else if (driftX < 180 && driftY < 180) {
-                cur.x = prev.x + (cur.x - prev.x) * 0.35;
-                cur.y = prev.y + (cur.y - prev.y) * 0.35;
+              } else if (driftX < 200 && driftY < 200) {
+                cur.x = prev.x + (cur.x - prev.x) * 0.3;
+                cur.y = prev.y + (cur.y - prev.y) * 0.3;
               }
             }
             matchRef.current = nextState;
@@ -711,7 +714,7 @@ export default function App() {
             pingAccum = 0;
             socketRef.current?.send({ type: 'client_ping', ts: performance.now() });
           }
-          if (!inputsEqual(localInput, lastSentOnlineInputRef.current) || onlineSendAccum >= 0.025) {
+          if (!inputsEqual(localInput, lastSentOnlineInputRef.current) || onlineSendAccum >= 0.12) {
             onlineSendAccum = 0;
             lastSentOnlineInputRef.current = { ...localInput };
             socketRef.current?.send({ type: 'input', input: localInput });
@@ -721,7 +724,7 @@ export default function App() {
           const mySlot = onlineSlotRef.current;
           const targetPositions = onlineTargetRef.current;
           if (state.phase === 'fighting' && (state.ultIntroTimer ?? 0) <= 0) {
-            const remoteLerp = 1 - Math.exp(-26 * dt);
+            const remoteLerp = 1 - Math.exp(-18 * dt);
             for (let i = 0; i < state.fighters.length; i++) {
               const f = state.fighters[i];
               if (f.slot === mySlot) {

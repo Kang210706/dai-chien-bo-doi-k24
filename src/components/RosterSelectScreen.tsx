@@ -78,49 +78,22 @@ export function RosterSelectScreen({
   const isCustomOnline = isOnline && Boolean(onlineRoom.customMode);
   const canEditMap = !isOnline || onlineSlot === 0;
 
-  // Local 30s pick phase countdown -> drops to 5s when all sides lock in!
-  const [localTimer, setLocalTimer] = useState(30);
   const [p1Locked, setP1Locked] = useState(false);
   const [p2Locked, setP2Locked] = useState(mode === 'ai');
 
-  // Keep P2 auto-locked only in AI mode
   useEffect(() => {
     if (!isOnline) {
-      setLocalTimer(30);
       setP1Locked(false);
       setP2Locked(mode === 'ai');
     }
   }, [isOnline, mode]);
 
-  const localAllLocked = !isOnline && p1Locked && (mode === 'ai' || p2Locked);
-
-  useEffect(() => {
-    if (isOnline) return;
-    if (localAllLocked) {
-      setLocalTimer((prev) => Math.min(prev, 5));
-    }
-  }, [isOnline, localAllLocked]);
-
   const startRef = useRef(onStartMatch);
   startRef.current = onStartMatch;
 
-  useEffect(() => {
-    if (isOnline) return;
-    const id = window.setInterval(() => {
-      setLocalTimer((prev) => {
-        if (prev <= 1) {
-          window.clearInterval(id);
-          startRef.current();
-          return 0;
-        }
-        return prev - 1;
-      });
-    }, 1000);
-    return () => window.clearInterval(id);
-  }, [isOnline]);
-
-  const displayTimer = isOnline ? (onlineRoom.pickTimer ?? 30) : localTimer;
-  const isFinalCountdown = displayTimer <= 5;
+  // Countdown ONLY runs in Online Pick Phase (after players confirm in the Team Selection Lobby)!
+  const displayTimer = isOnline ? (onlineRoom.pickTimer ?? 30) : null;
+  const isFinalCountdown = displayTimer !== null && displayTimer <= 5;
 
   const myPlayer = isOnline && onlineSlot !== null ? onlineRoom.players[onlineSlot] : null;
   const myTeamLive = myPlayer?.team ?? ((onlineSlot ?? 0) % 2 === 0 ? 0 : 1);
@@ -142,19 +115,26 @@ export function RosterSelectScreen({
       onToggleReady();
       return;
     }
+    if (mode === 'ai') {
+      // AI mode: lock in and jump straight into battle with pose entrance!
+      startRef.current();
+      return;
+    }
     if (mode === 'local') {
       if (activePickSlot === 0) {
         const next = !p1Locked;
         setP1Locked(next);
-        if (next && !p2Locked) onChangePickSlot(1);
+        if (next && p2Locked) startRef.current();
+        else if (next) onChangePickSlot(1);
       } else {
         const next = !p2Locked;
         setP2Locked(next);
-        if (next && !p1Locked) onChangePickSlot(0);
+        if (next && p1Locked) startRef.current();
+        else if (next) onChangePickSlot(0);
       }
       return;
     }
-    setP1Locked((v) => !v);
+    startRef.current();
   };
 
   // Build 5-slot columns matching the LoL Draft screen
@@ -246,14 +226,16 @@ export function RosterSelectScreen({
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
-            <div
-              data-testid="pick-timer"
-              className={`font-display text-4xl sm:text-5xl font-black italic leading-none tabular-nums min-w-[46px] text-center ${
-                isFinalCountdown ? 'text-rose-400' : 'text-amber-400'
-              }`}
-            >
-              {displayTimer}
-            </div>
+            {displayTimer !== null && (
+              <div
+                data-testid="pick-timer"
+                className={`font-display text-4xl sm:text-5xl font-black italic leading-none tabular-nums min-w-[46px] text-center ${
+                  isFinalCountdown ? 'text-rose-400' : 'text-amber-400'
+                }`}
+              >
+                {displayTimer}
+              </div>
+            )}
             {!isOnline && (
               <button
                 type="button"
@@ -611,7 +593,11 @@ export function RosterSelectScreen({
             }`}
           >
             {myLocked ? <CheckCircle2 className="w-4 h-4" /> : <Lock className="w-4 h-4" />}
-            <span>{myLocked ? `Đã khóa (${displayTimer}s)` : `Khóa Tướng (${displayTimer}s)`}</span>
+            <span>
+              {myLocked
+                ? displayTimer !== null ? `Đã khóa (${displayTimer}s)` : 'Đã khóa'
+                : displayTimer !== null ? `Khóa Tướng (${displayTimer}s)` : mode === 'ai' ? 'Khóa & Vào Trận!' : 'Khóa Tướng!'}
+            </span>
           </button>
           {isCustomOnline && onlineSlot === 0 && onStartCustomMatch && (
             <button

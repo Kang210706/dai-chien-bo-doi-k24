@@ -312,7 +312,7 @@ async function startServer(): Promise<void> {
         slots[0] = player;
         const room: GameRoom = {
           code,
-          status: customMode ? 'selecting' : 'waiting',
+          status: 'waiting',
           teamSize,
           customMode,
           hpMultiplier: 1,
@@ -363,12 +363,9 @@ async function startServer(): Promise<void> {
           input: emptyInput(),
         };
         room.players[openSlot] = player;
-        const filled = room.players.filter(Boolean).length;
-        const wasWaiting = room.status === 'waiting';
-        room.status = room.customMode || filled >= room.teamSize * 2 ? 'selecting' : 'waiting';
-        if (wasWaiting && room.status === 'selecting') {
-          room.pickTimer = 30;
-          room.pickTickAccum = 0;
+        // Always stay in 'waiting' (Team Selection Lobby) until players pick sides & confirm!
+        if (room.status === 'finished') {
+          room.status = 'waiting';
         }
         room.lastActivity = Date.now();
         socketRoomMap.set(ws, { room, slot: openSlot });
@@ -416,15 +413,28 @@ async function startServer(): Promise<void> {
       }
 
       if (msg.type === 'set_team') {
-        if (room.status === 'playing' || !room.customMode) return;
+        if (room.status === 'playing' || (!room.customMode && room.status !== 'waiting')) return;
         const nextTeam: 0 | 1 = msg.team === 1 ? 1 : 0;
+        const maxPerTeam = room.customMode ? 5 : 1;
         const countOnTeam = room.players.filter((p) => p && p.team === nextTeam && p.slot !== slot).length;
-        if (countOnTeam >= 5) {
-          sendMsg(ws, { type: 'room_error', message: `Team ${nextTeam === 0 ? 'Xanh' : 'Đỏ'} đã đủ 5/5 người!` });
+        if (countOnTeam >= maxPerTeam) {
+          sendMsg(ws, { type: 'room_error', message: `Team ${nextTeam === 0 ? 'Xanh' : 'Đỏ'} đã đủ ${maxPerTeam}/${maxPerTeam} người!` });
           return;
         }
         player.team = nextTeam;
         player.ready = false;
+        broadcastRoomUpdate(room);
+        return;
+      }
+
+      if (msg.type === 'start_pick_phase') {
+        if (room.status !== 'waiting' || slot !== 0) return;
+        const active = room.players.filter((p): p is ConnectedPlayer => p !== null);
+        if (!room.customMode && active.length < room.teamSize * 2) return;
+        for (const p of active) p.ready = false;
+        room.status = 'selecting';
+        room.pickTimer = 30;
+        room.pickTickAccum = 0;
         broadcastRoomUpdate(room);
         return;
       }
@@ -443,6 +453,20 @@ async function startServer(): Promise<void> {
       }
 
       if (msg.type === 'toggle_ready') {
+        if (room.status === 'waiting') {
+          player.ready = Boolean(msg.ready);
+          const active = room.players.filter((p): p is ConnectedPlayer => p !== null);
+          const enough = room.customMode ? active.length >= 2 : active.length >= room.teamSize * 2;
+          if (enough && active.every((p) => p.ready)) {
+            // Everyone confirmed team -> enter Pick Phase and start 30s countdown!
+            for (const p of active) p.ready = false;
+            room.status = 'selecting';
+            room.pickTimer = 30;
+            room.pickTickAccum = 0;
+          }
+          broadcastRoomUpdate(room);
+          return;
+        }
         if (room.status !== 'selecting') return;
         player.ready = Boolean(msg.ready);
         if (room.customMode) {

@@ -17,10 +17,14 @@ interface OnlineLobbyModalProps {
   initialCode: string;
   defaultCustomMode?: boolean;
   room: RoomSnapshot | null;
+  mySlot?: number | null;
   connecting: boolean;
   error: string | null;
   onCreateRoom: (playerName: string, teamSize: 1 | 2, customMode?: boolean) => void;
   onJoinRoom: (code: string, playerName: string) => void;
+  onSetTeam?: (team: 0 | 1) => void;
+  onToggleReady?: () => void;
+  onStartPickPhase?: () => void;
   onBack: () => void;
 }
 
@@ -55,10 +59,14 @@ export function OnlineLobbyModal({
   initialCode,
   defaultCustomMode = false,
   room,
+  mySlot = null,
   connecting,
   error,
   onCreateRoom,
   onJoinRoom,
+  onSetTeam,
+  onToggleReady,
+  onStartPickPhase,
   onBack,
 }: OnlineLobbyModalProps) {
   const [playerName, setPlayerName] = useState('Chiến thần K24');
@@ -233,27 +241,89 @@ export function OnlineLobbyModal({
               )}
             </div>
 
-            <div className="flex items-center justify-center gap-2.5 py-2 text-xs sm:text-sm text-slate-200">
-              <Loader2 className="w-5 h-5 animate-spin text-[#67C7C0] shrink-0" />
-              <span>
-                Đang chờ đủ người ({room.players.filter(Boolean).length}/{(room.teamSize ?? 1) * 2}) vào phòng{' '}
-                <strong className="font-mono-tabular text-white">{room.code}</strong>...
-              </span>
-            </div>
-            <div className="grid grid-cols-2 gap-2">
-              {room.players.map((p, idx) => (
-                <div
-                  key={idx}
-                  className={`rounded-lg px-3 py-2 text-xs font-bold border ${
-                    idx % 2 === 0
-                      ? 'bg-sky-950/50 border-sky-500/40 text-sky-200'
-                      : 'bg-rose-950/50 border-rose-500/40 text-rose-200'
+            {/* Team Selection BEFORE Pick Phase! */}
+            <div className="space-y-2.5">
+              <div className="flex items-center justify-between text-xs text-slate-200">
+                <span className="font-extrabold uppercase tracking-wider text-amber-300">
+                  Bước 1: Chọn Bên ({room.players.filter(Boolean).length}/{room.maxPlayers ?? (room.teamSize ?? 1) * 2})
+                </span>
+                <span className="text-[11px] text-slate-300">
+                  Đã xác nhận {room.players.filter((p) => p?.ready).length}/{room.players.filter(Boolean).length}
+                </span>
+              </div>
+              <div className="grid grid-cols-2 gap-2.5">
+                {([0, 1] as const).map((tm) => {
+                  const maxPerTeam = room.customMode ? 5 : 1;
+                  const members = room.players.filter((p) => p && (p.team ?? 0) === tm);
+                  const myPlayer = mySlot !== null ? room.players[mySlot] : null;
+                  const isMyTeam = myPlayer ? (myPlayer.team ?? 0) === tm : false;
+                  return (
+                    <div
+                      key={tm}
+                      className={`rounded-xl border p-2.5 flex flex-col gap-2 ${
+                        tm === 0
+                          ? 'bg-sky-950/50 border-sky-400/50'
+                          : 'bg-rose-950/50 border-rose-400/50'
+                      }`}
+                    >
+                      <div className={`text-xs font-extrabold uppercase flex items-center justify-between ${tm === 0 ? 'text-sky-300' : 'text-rose-300'}`}>
+                        <span>{tm === 0 ? 'Team Xanh' : 'Team Đỏ'}</span>
+                        <span>{members.length}/{maxPerTeam}</span>
+                      </div>
+                      <div className="space-y-1 min-h-[38px]">
+                        {members.length > 0 ? members.map((m) => (
+                          <div key={m!.slot} className="flex items-center justify-between gap-1 px-2 py-1 rounded bg-[#071117]/70 text-[11px] font-bold text-white">
+                            <span className="truncate">{m!.name}{m!.slot === 0 ? ' ★' : ''}</span>
+                            {m!.ready && <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />}
+                          </div>
+                        )) : (
+                          <div className="text-[11px] text-slate-400 italic py-1 text-center">Chưa có ai</div>
+                        )}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => onSetTeam?.(tm)}
+                        className={`min-h-[36px] rounded-lg text-xs font-extrabold cursor-pointer border ${
+                          isMyTeam
+                            ? tm === 0
+                              ? 'bg-sky-500 border-sky-200 text-[#051419]'
+                              : 'bg-rose-500 border-rose-200 text-white'
+                            : 'bg-[#09161D] border-slate-600 text-slate-200 hover:border-slate-400'
+                        }`}
+                      >
+                        {isMyTeam ? 'Đang ở bên này' : tm === 0 ? 'Chọn Team Xanh' : 'Chọn Team Đỏ'}
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+              <div className="flex gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={onToggleReady}
+                  className={`flex-1 min-h-[46px] px-4 rounded-xl font-extrabold text-sm cursor-pointer flex items-center justify-center gap-2 ${
+                    mySlot !== null && room.players[mySlot]?.ready
+                      ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                      : 'bg-[#E11D48] hover:bg-[#BE123C] text-white'
                   }`}
                 >
-                  P{idx + 1} ({idx % 2 === 0 ? 'Xanh' : 'Đỏ'}):{' '}
-                  <span className="text-white">{p ? p.name : 'Đang chờ...'}</span>
-                </div>
-              ))}
+                  <Check className="w-4 h-4" />
+                  <span>
+                    {mySlot !== null && room.players[mySlot]?.ready
+                      ? 'Đã xác nhận (Chờ đối thủ...)'
+                      : 'Xác Nhận Vào Pick Tướng'}
+                  </span>
+                </button>
+                {room.customMode && mySlot === 0 && onStartPickPhase && (
+                  <button
+                    type="button"
+                    onClick={onStartPickPhase}
+                    className="min-h-[46px] px-3.5 rounded-xl bg-fuchsia-600 hover:bg-fuchsia-500 text-white font-extrabold text-xs cursor-pointer shrink-0"
+                  >
+                    Pick Ngay
+                  </button>
+                )}
+              </div>
             </div>
           </div>
         ) : (

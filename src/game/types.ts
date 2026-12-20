@@ -352,6 +352,7 @@ export type ClientMessage =
   | { type: 'set_hp_multiplier'; hpMultiplier: number }
   | { type: 'set_stage_theme'; stageTheme: StageTheme }
   | { type: 'toggle_ready'; ready: boolean }
+  | { type: 'start_pick_phase' }
   | { type: 'start_custom_match' }
   | { type: 'input'; input: InputState }
   | { type: 'request_rematch' }

@@ -1078,6 +1078,12 @@ export default function App() {
     socketRef.current?.send({ type: 'set_team', team });
   }, []);
 
+  const handleStartPickPhase = useCallback(() => {
+    soundEngine.unlock();
+    soundEngine.playClick();
+    socketRef.current?.send({ type: 'start_pick_phase' });
+  }, []);
+
   const handleStartCustomMatch = useCallback(() => {
     soundEngine.unlock();
     soundEngine.playClick();
@@ -1214,10 +1220,14 @@ export default function App() {
           initialCode={initialRoomParam}
           defaultCustomMode={lobbyCustomDefault}
           room={onlineRoom}
+          mySlot={onlineSlot}
           connecting={lobbyConnecting}
           error={lobbyError}
           onCreateRoom={handleCreateRoom}
           onJoinRoom={handleJoinRoom}
+          onSetTeam={handleSetTeam}
+          onToggleReady={handleToggleReady}
+          onStartPickPhase={handleStartPickPhase}
           onBack={handleLeaveToTitle}
         />
       )}

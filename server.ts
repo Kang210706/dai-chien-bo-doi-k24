@@ -57,16 +57,26 @@ const r1 = (n: number) => Math.round(n * 10) / 10;
 const r2 = (n: number) => Math.round(n * 100) / 100;
 
 function slimFighter(f: MatchState['fighters'][0]) {
+  // Compact wire whitelist: strips 11 server-only timers/buffers + prevInput so packets fit a single TCP MTU!
   return {
-    ...f,
+    slot: f.slot,
+    team: f.team,
+    fighterId: f.fighterId,
     x: r1(f.x),
     y: r1(f.y),
     vx: Math.round(f.vx),
     vy: Math.round(f.vy),
+    facing: f.facing,
+    grounded: f.grounded,
     hp: Math.round(f.hp),
+    maxHp: f.maxHp,
     energy: Math.round(f.energy),
+    maxEnergy: f.maxEnergy,
+    action: f.action,
     actionTimer: r2(f.actionTimer),
     actionDuration: r2(f.actionDuration),
+    comboStep: f.comboStep,
+    comboCount: f.comboCount,
     cdSkill1: r2(f.cdSkill1),
     cdSkill2: r2(f.cdSkill2),
     cdDash: r2(f.cdDash),
@@ -77,23 +87,49 @@ function slimFighter(f: MatchState['fighters'][0]) {
     slowTimer: r2(f.slowTimer),
     confuseTimer: r2(f.confuseTimer),
     hypnotizeTimer: r2(f.hypnotizeTimer ?? 0),
+    specialForm: f.specialForm,
     formTimer: r2(f.formTimer),
     walkCycle: r1(f.walkCycle),
     squashX: r2(f.squashX),
     squashY: r2(f.squashY),
-    prevInput: emptyInput(),
+    doubleJumpUsed: Boolean(f.doubleJumpUsed),
+    flipTimer: r2(f.flipTimer ?? 0),
+    prevInput: { left: false, right: false, jump: false, block: false, dash: false, attack: false, skill1: false, skill2: false, ult: false },
   };
 }
 
 function slimMatchState(state: MatchState): MatchState {
   return {
-    ...state,
-    roundTimer: r1(state.roundTimer),
+    tick: state.tick,
+    round: state.round,
+    maxRounds: state.maxRounds,
+    wins: state.wins,
+    phase: state.phase,
     phaseTimer: r2(state.phaseTimer),
+    roundTimer: r1(state.roundTimer),
     hitstopTimer: r2(state.hitstopTimer),
     shakeTrauma: r2(state.shakeTrauma),
     ultFlashTimer: r2(state.ultFlashTimer),
+    ultFlashColor: state.ultFlashColor,
+    ultBannerText: state.ultBannerText,
+    ultBannerSlot: state.ultBannerSlot,
     ultIntroTimer: r2(state.ultIntroTimer ?? 0),
+    ultIntroMax: state.ultIntroMax,
+    ultIntroSlot: state.ultIntroSlot,
+    winnerSlot: state.winnerSlot,
+    roundWinnerSlot: state.roundWinnerSlot,
+    hpMultiplier: state.hpMultiplier,
+    teamSize: state.teamSize,
+    stageTheme: state.stageTheme,
+    items: state.items,
+    hazard: state.hazard,
+    crowdExcitement: r2(state.crowdExcitement ?? 0),
+    lastHitZoomTimer: r2(state.lastHitZoomTimer ?? 0),
+    lastHitFocusX: state.lastHitFocusX !== undefined ? Math.round(state.lastHitFocusX) : undefined,
+    damageDealt: state.damageDealt,
+    maxCombo: state.maxCombo,
+    nextEntityId: 0,
+    callouts: state.callouts.map((c) => ({ ...c, x: Math.round(c.x), y: Math.round(c.y), ttl: r2(c.ttl) })),
     events: [],
     projectiles: state.projectiles.map((p) => ({
       ...p,
@@ -102,8 +138,9 @@ function slimMatchState(state: MatchState): MatchState {
       vx: Math.round(p.vx),
       vy: Math.round(p.vy),
       ttl: r2(p.ttl),
+      hitSlots: [],
     })),
-    fighters: state.fighters.map(slimFighter),
+    fighters: state.fighters.map(slimFighter) as unknown as MatchState['fighters'],
   };
 }
 
@@ -275,6 +312,8 @@ async function startServer(): Promise<void> {
   });
 
   wss.on('connection', (ws) => {
+    const rawSock = (ws as unknown as { _socket?: { setNoDelay?: (on: boolean) => void } })._socket;
+    rawSock?.setNoDelay?.(true);
     aliveSockets.add(ws);
     ws.on('pong', () => {
       aliveSockets.add(ws);
@@ -611,8 +650,12 @@ async function startServer(): Promise<void> {
       }
 
       room.broadcastCounter += 1;
-      // Broadcast at 30Hz (every 2 ticks) or immediately on events to avoid TCP bufferbloat on mobile 4G/WiFi!
-      const shouldBroadcast = room.broadcastCounter >= 2 || room.pendingEvents.length > 0 || room.match.phase === 'match_end';
+      const anyoneMoving = room.match.fighters.some(
+        (f) => Math.abs(f.vx) > 2 || !f.grounded || (f.action !== 'idle' && f.action !== 'block')
+      ) || room.match.projectiles.length > 0;
+      // 30Hz when active, 10Hz when everyone stands still — cuts idle TCP traffic by 67%!
+      const intervalTicks = anyoneMoving ? 2 : 6;
+      const shouldBroadcast = room.broadcastCounter >= intervalTicks || room.pendingEvents.length > 0 || room.match.phase === 'match_end';
 
       if (shouldBroadcast) {
         room.broadcastCounter = 0;

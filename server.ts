@@ -205,9 +205,21 @@ function leaveCurrentRoom(ws: WebSocket): void {
   broadcastRoomUpdate(room);
 }
 
+function hasBothTeams(room: GameRoom): boolean {
+  let hasBlue = false;
+  let hasRed = false;
+  for (const p of room.players) {
+    if (!p) continue;
+    if (p.team === 0) hasBlue = true;
+    else hasRed = true;
+  }
+  return hasBlue && hasRed;
+}
+
 function startRoomMatch(room: GameRoom): void {
   const active = room.players.filter((p): p is ConnectedPlayer => p !== null);
-  if (room.customMode ? active.length === 0 : active.length < room.teamSize * 2) return;
+  if (!hasBothTeams(room)) return;
+  if (!room.customMode && active.length < room.teamSize * 2) return;
   for (const p of active) p.input = emptyInput();
   room.match = createCustomMatchState(
     active.map((p) => ({ slot: p.slot, fighterId: p.fighterId, team: p.team })),
@@ -451,6 +463,10 @@ async function startServer(): Promise<void> {
       if (msg.type === 'start_pick_phase') {
         if (room.status !== 'waiting' || slot !== 0) return;
         const active = room.players.filter((p): p is ConnectedPlayer => p !== null);
+        if (!hasBothTeams(room)) {
+          sendMsg(ws, { type: 'room_error', message: 'Mỗi bên (Team Xanh & Team Đỏ) phải có ít nhất 1 người!' });
+          return;
+        }
         if (!room.customMode && active.length < room.teamSize * 2) return;
         for (const p of active) p.ready = false;
         room.status = 'selecting';
@@ -462,14 +478,13 @@ async function startServer(): Promise<void> {
 
       if (msg.type === 'start_custom_match') {
         if (room.status !== 'selecting' || !room.customMode || slot !== 0) return;
-        const active = room.players.filter((p): p is ConnectedPlayer => p !== null);
-        if (active.length <= 1) {
-          startRoomMatch(room);
-        } else {
-          room.pickTimer = Math.min(room.pickTimer, 5);
-          room.pickTickAccum = 0;
-          broadcastRoomUpdate(room);
+        if (!hasBothTeams(room)) {
+          sendMsg(ws, { type: 'room_error', message: 'Mỗi bên (Team Xanh & Team Đỏ) phải có ít nhất 1 người!' });
+          return;
         }
+        room.pickTimer = Math.min(room.pickTimer, 5);
+        room.pickTickAccum = 0;
+        broadcastRoomUpdate(room);
         return;
       }
 
@@ -477,9 +492,9 @@ async function startServer(): Promise<void> {
         if (room.status === 'waiting') {
           player.ready = Boolean(msg.ready);
           const active = room.players.filter((p): p is ConnectedPlayer => p !== null);
-          const enough = room.customMode ? active.length >= 2 : active.length >= room.teamSize * 2;
+          const enough = room.customMode ? hasBothTeams(room) : (hasBothTeams(room) && active.length >= room.teamSize * 2);
           if (enough && active.every((p) => p.ready)) {
-            // Everyone confirmed team -> enter Pick Phase and start 30s countdown!
+            // Both sides have players AND everyone confirmed -> enter Pick Phase and start 30s countdown!
             for (const p of active) p.ready = false;
             room.status = 'selecting';
             room.pickTimer = 30;
@@ -492,7 +507,7 @@ async function startServer(): Promise<void> {
         player.ready = Boolean(msg.ready);
         if (room.customMode) {
           const active = room.players.filter((p): p is ConnectedPlayer => p !== null);
-          if (active.length >= 2 && active.every((p) => p.ready)) {
+          if (hasBothTeams(room) && active.every((p) => p.ready)) {
             room.pickTimer = Math.min(room.pickTimer, 5);
             room.pickTickAccum = 0;
           }
@@ -500,6 +515,7 @@ async function startServer(): Promise<void> {
           return;
         }
         const allFullAndReady =
+          hasBothTeams(room) &&
           room.players.length === room.teamSize * 2 &&
           room.players.every((p) => p !== null && p.ready);
         if (allFullAndReady) {
@@ -522,7 +538,7 @@ async function startServer(): Promise<void> {
         room.rematchVotes.add(slot);
         if (room.customMode) {
           const active = room.players.filter((p): p is ConnectedPlayer => p !== null);
-          if (active.length >= 1 && active.every((p) => room.rematchVotes.has(p.slot))) {
+          if (hasBothTeams(room) && active.every((p) => room.rematchVotes.has(p.slot))) {
             startRoomMatch(room);
             return;
           }
@@ -571,8 +587,8 @@ async function startServer(): Promise<void> {
 
       if (room.status === 'selecting') {
         const activeCount = room.players.filter(Boolean).length;
-        // Count down 30s pick phase when match has >= 2 players (or all locked into 5s countdown!)
-        if (activeCount >= 2 || (!room.customMode && activeCount >= room.teamSize * 2)) {
+        // Only tick Pick Phase countdown when BOTH teams have at least 1 player!
+        if (hasBothTeams(room) && (room.customMode || activeCount >= room.teamSize * 2)) {
           const prevSec = Math.ceil(room.pickTimer);
           room.pickTimer = Math.max(0, room.pickTimer - 1 / 60);
           const nextSec = Math.ceil(room.pickTimer);

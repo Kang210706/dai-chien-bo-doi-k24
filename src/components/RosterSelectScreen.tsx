@@ -185,6 +185,10 @@ export function RosterSelectScreen({
   }
 
   const totalOnline = isOnline ? onlineRoom.players.filter(Boolean).length : 2;
+  const bothOnlineTeamsFilled =
+    !isOnline ||
+    (onlineRoom.players.some((p) => p && (p.team ?? 0) === 0) &&
+      onlineRoom.players.some((p) => p && (p.team ?? 0) === 1));
   const lockedOnline = isOnline ? onlineRoom.players.filter((p) => p?.ready).length : Number(p1Locked) + Number(mode === 'ai' || p2Locked);
   const statusSubtitle = isFinalCountdown
     ? 'Khóa tướng hoàn tất! Chuẩn bị chuyển cảnh vào đấu...'
@@ -380,8 +384,9 @@ export function RosterSelectScreen({
               {isCustomOnline && onlineSlot === 0 && onStartCustomMatch && (
                 <button
                   type="button"
+                  disabled={!bothOnlineTeamsFilled}
                   onClick={onStartCustomMatch}
-                  className="min-h-[46px] px-4 rounded-xl bg-fuchsia-600 hover:bg-fuchsia-500 border-2 border-fuchsia-300 text-white font-extrabold text-sm flex items-center gap-1.5 cursor-pointer shrink-0"
+                  className="min-h-[46px] px-4 rounded-xl bg-fuchsia-600 hover:bg-fuchsia-500 disabled:opacity-40 disabled:cursor-not-allowed border-2 border-fuchsia-300 text-white font-extrabold text-sm flex items-center gap-1.5 cursor-pointer shrink-0"
                 >
                   <Play className="w-4 h-4 fill-current" />
                   <span>Chơi Luôn</span>
@@ -602,8 +607,9 @@ export function RosterSelectScreen({
           {isCustomOnline && onlineSlot === 0 && onStartCustomMatch && (
             <button
               type="button"
+              disabled={!bothOnlineTeamsFilled}
               onClick={onStartCustomMatch}
-              className="min-h-[46px] px-4 rounded-xl bg-fuchsia-600 border-2 border-fuchsia-300 text-white font-extrabold text-xs flex items-center gap-1 cursor-pointer shrink-0"
+              className="min-h-[46px] px-4 rounded-xl bg-fuchsia-600 disabled:opacity-40 disabled:cursor-not-allowed border-2 border-fuchsia-300 text-white font-extrabold text-xs flex items-center gap-1 cursor-pointer shrink-0"
             >
               <Play className="w-4 h-4 fill-current" />
               <span>Chơi</span>

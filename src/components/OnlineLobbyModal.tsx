@@ -154,6 +154,9 @@ export function OnlineLobbyModal({
       room.players.find((p) => p && (p.seat ?? (p.slot)) === seatIdx) ?? null;
     const totalInRoom = room.players.filter(Boolean).length;
     const totalConfirmed = room.players.filter((p) => p?.ready).length;
+    const blueCount = topSeats.filter((s) => findOccupant(s)).length;
+    const redCount = bottomSeats.filter((s) => findOccupant(s)).length;
+    const bothTeamsReady = blueCount > 0 && redCount > 0;
     const myPlayer = mySlot !== null ? room.players[mySlot] : null;
     const myReady = Boolean(myPlayer?.ready);
 
@@ -344,6 +347,12 @@ export function OnlineLobbyModal({
               </p>
             )}
 
+            {!bothTeamsReady && (
+              <p className="text-[11px] font-bold text-amber-300 text-center">
+                Cần ít nhất 1 người ở mỗi bên (Team Xanh & Team Đỏ)!
+              </p>
+            )}
+
             <div className="flex gap-2">
               <button
                 type="button"
@@ -360,8 +369,9 @@ export function OnlineLobbyModal({
               {isCustom && mySlot === 0 && onStartPickPhase && (
                 <button
                   type="button"
+                  disabled={!bothTeamsReady}
                   onClick={onStartPickPhase}
-                  className="min-h-[46px] px-3.5 rounded-lg bg-[#C8AA6E] hover:bg-[#D8BD85] border-2 border-[#F6DC8C] text-[#071117] font-extrabold text-sm uppercase cursor-pointer shrink-0"
+                  className="min-h-[46px] px-3.5 rounded-lg bg-[#C8AA6E] hover:bg-[#D8BD85] disabled:opacity-40 disabled:cursor-not-allowed border-2 border-[#F6DC8C] text-[#071117] font-extrabold text-sm uppercase cursor-pointer shrink-0"
                 >
                   Bắt đầu
                 </button>

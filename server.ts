@@ -3,7 +3,7 @@ import http from 'http';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { WebSocketServer, WebSocket } from 'ws';
-import { createCustomMatchState, createMatchState, emptyInput, stepMatch } from './src/game/engine.ts';
+import { createCustomMatchState, emptyInput, stepMatch } from './src/game/engine.ts';
 import { FIGHTER_ROSTER } from './src/game/roster.ts';
 import type {
   ClientMessage,
@@ -204,26 +204,13 @@ function leaveCurrentRoom(ws: WebSocket): void {
 }
 
 function startRoomMatch(room: GameRoom): void {
-  if (room.customMode) {
-    const active = room.players.filter((p): p is ConnectedPlayer => p !== null);
-    if (active.length === 0) return;
-    for (const p of active) p.input = emptyInput();
-    room.match = createCustomMatchState(
-      active.map((p) => ({ slot: p.slot, fighterId: p.fighterId, team: p.team })),
-      room.hpMultiplier
-    );
-  } else {
-    const needed = room.teamSize * 2;
-    for (let i = 0; i < needed; i++) {
-      if (!room.players[i]) return;
-      room.players[i]!.input = emptyInput();
-    }
-    const p0 = room.players[0]!;
-    const p1 = room.players[1]!;
-    const extra: [FighterId, FighterId] | undefined =
-      room.teamSize === 2 ? [room.players[2]!.fighterId, room.players[3]!.fighterId] : undefined;
-    room.match = createMatchState(p0.fighterId, p1.fighterId, room.hpMultiplier, extra);
-  }
+  const active = room.players.filter((p): p is ConnectedPlayer => p !== null);
+  if (room.customMode ? active.length === 0 : active.length < room.teamSize * 2) return;
+  for (const p of active) p.input = emptyInput();
+  room.match = createCustomMatchState(
+    active.map((p) => ({ slot: p.slot, fighterId: p.fighterId, team: p.team })),
+    room.hpMultiplier
+  );
   room.match.stageTheme = room.stageTheme;
   room.pendingEvents = [];
   room.rematchVotes.clear();
@@ -356,7 +343,9 @@ async function startServer(): Promise<void> {
         const player: ConnectedPlayer = {
           ws,
           slot: openSlot,
-          team: room.customMode ? (t0Count <= t1Count && t0Count < 5 ? 0 : 1) : openSlot % 2 === 0 ? 0 : 1,
+          team: room.customMode
+            ? (t0Count <= t1Count && t0Count < 5 ? 0 : 1)
+            : (t0Count === 0 ? 0 : 1),
           name: sanitizeName(msg.playerName, `Chiến thần ${openSlot + 1}`),
           fighterId: defaultFighters[openSlot % defaultFighters.length],
           ready: false,

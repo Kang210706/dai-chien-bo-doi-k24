@@ -38,6 +38,8 @@ interface RosterSelectScreenProps {
   onlineRoom: RoomSnapshot | null;
   onlineSlot: number | null;
   onToggleReady: () => void;
+  onSetTeam?: (team: 0 | 1) => void;
+  onStartCustomMatch?: () => void;
 }
 
 export function RosterSelectScreen({
@@ -61,6 +63,8 @@ export function RosterSelectScreen({
   onlineRoom,
   onlineSlot,
   onToggleReady,
+  onSetTeam,
+  onStartCustomMatch,
 }: RosterSelectScreenProps) {
   const isOnline = mode === 'online';
   const is2v2Local = mode === '2v2';
@@ -451,6 +455,52 @@ export function RosterSelectScreen({
                   </span>
                 </div>
 
+                {isOnline && onlineRoom?.customMode && (
+                  <div className="rounded-xl bg-[#09161D] border border-fuchsia-400/50 p-2.5 space-y-2">
+                    <div className="flex items-center justify-between text-[11px] font-bold">
+                      <span className="text-fuchsia-300 uppercase">Phòng Tự Do · Mã {onlineRoom.code}</span>
+                      <span className="text-slate-400">{onlineRoom.players.filter(Boolean).length}/4 người</span>
+                    </div>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      {([0, 1] as const).map((tm) => {
+                        const myTeam = onlineSlot !== null ? (onlineRoom.players[onlineSlot]?.team ?? 0) : 0;
+                        const members = onlineRoom.players.filter((p) => p && (p.team ?? 0) === tm);
+                        return (
+                          <button
+                            key={tm}
+                            type="button"
+                            onClick={() => onSetTeam?.(tm)}
+                            className={`p-2 rounded-lg border text-left cursor-pointer ${
+                              myTeam === tm
+                                ? tm === 0
+                                  ? 'bg-sky-900/60 border-sky-300 text-sky-100'
+                                  : 'bg-rose-900/60 border-rose-300 text-rose-100'
+                                : 'bg-[#0E1E26] border-slate-700 text-slate-300'
+                            }`}
+                          >
+                            <div className="text-[10px] font-extrabold uppercase">
+                              {tm === 0 ? 'Vào Team Xanh' : 'Vào Team Đỏ'} ({members.length})
+                            </div>
+                            <div className="text-[10px] text-slate-200 truncate mt-0.5">
+                              {members.length > 0 ? members.map((m) => m!.name).join(', ') : 'Chưa có ai'}
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                    {onlineSlot === 0 && onStartCustomMatch && (
+                      <button
+                        type="button"
+                        onClick={onStartCustomMatch}
+                        className="w-full min-h-[38px] rounded-lg bg-fuchsia-600 hover:bg-fuchsia-500 text-white font-extrabold text-xs cursor-pointer flex items-center justify-center gap-1.5"
+                      >
+                        <Play className="w-3.5 h-3.5 fill-current" />
+                        <span>Bắt Đầu Ngay (Không Cần Đủ Đều)</span>
+                      </button>
+                    )}
+                  </div>
+                )}
+
                 {isOnline ? (
                   <button
                     type="button"
@@ -498,25 +548,61 @@ export function RosterSelectScreen({
             {mode === 'ai' ? 'AI' : 'P2'}: <strong className="text-rose-300">{p2Spec.name}</strong>
           </span>
         </div>
+        {isOnline && onlineRoom?.customMode && (
+          <div className="mb-2 grid grid-cols-2 gap-1.5">
+            {([0, 1] as const).map((tm) => {
+              const myTeam = onlineSlot !== null ? (onlineRoom.players[onlineSlot]?.team ?? 0) : 0;
+              const count = onlineRoom.players.filter((p) => p && (p.team ?? 0) === tm).length;
+              return (
+                <button
+                  key={tm}
+                  type="button"
+                  onClick={() => onSetTeam?.(tm)}
+                  className={`h-9 rounded-lg border text-[11px] font-extrabold cursor-pointer ${
+                    myTeam === tm
+                      ? tm === 0
+                        ? 'bg-sky-600 border-sky-200 text-white'
+                        : 'bg-rose-600 border-rose-200 text-white'
+                      : 'bg-[#0E1E26] border-slate-700 text-slate-300'
+                  }`}
+                >
+                  {tm === 0 ? `Team Xanh (${count})` : `Team Đỏ (${count})`}
+                </button>
+              );
+            })}
+          </div>
+        )}
         {isOnline ? (
-          <button
-            type="button"
-            onClick={onToggleReady}
-            className={`w-full min-h-[48px] px-5 py-2.5 rounded-xl font-extrabold text-sm flex items-center justify-center gap-2 cursor-pointer transition-colors ${
-              myReady
-                ? 'bg-emerald-600 text-white'
-                : 'bg-[#E11D48] text-white'
-            }`}
-          >
-            <CheckCircle2 className="w-5 h-5" />
-            <span>
-              {myReady
-                ? oppReady
-                  ? 'Đang vào trận...'
-                  : 'Đã Sẵn Sàng (Chờ đối thủ...)'
-                : 'Sẵn Sàng Chiến Đấu'}
-            </span>
-          </button>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={onToggleReady}
+              className={`flex-1 min-h-[48px] px-4 py-2.5 rounded-xl font-extrabold text-sm flex items-center justify-center gap-2 cursor-pointer transition-colors ${
+                myReady
+                  ? 'bg-emerald-600 text-white'
+                  : 'bg-[#E11D48] text-white'
+              }`}
+            >
+              <CheckCircle2 className="w-5 h-5 shrink-0" />
+              <span className="truncate">
+                {myReady
+                  ? oppReady
+                    ? 'Đang vào...'
+                    : 'Chờ người...'
+                  : 'Sẵn Sàng'}
+              </span>
+            </button>
+            {onlineRoom?.customMode && onlineSlot === 0 && onStartCustomMatch && (
+              <button
+                type="button"
+                onClick={onStartCustomMatch}
+                className="min-h-[48px] px-4 py-2.5 rounded-xl bg-fuchsia-600 text-white font-extrabold text-sm flex items-center justify-center gap-1.5 cursor-pointer shrink-0"
+              >
+                <Play className="w-4 h-4 fill-current" />
+                <span>Chơi Luôn</span>
+              </button>
+            )}
+          </div>
         ) : (
           <button
             type="button"

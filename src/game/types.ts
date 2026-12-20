@@ -134,6 +134,8 @@ export interface FighterState {
   skill1BufferedTimer?: number;
   skill2BufferedTimer?: number;
   ultBufferedTimer?: number;
+  doubleJumpUsed?: boolean;
+  flipTimer?: number;
   prevInput: InputState;
 }
 
@@ -334,18 +336,21 @@ export interface RoomSnapshot {
   code: string;
   status: 'waiting' | 'selecting' | 'playing' | 'finished';
   teamSize?: 1 | 2;
+  customMode?: boolean;
   hpMultiplier?: number;
   stageTheme?: StageTheme;
   players: (RoomPlayerInfo | null)[];
 }
 
 export type ClientMessage =
-  | { type: 'create_room'; playerName: string; teamSize?: 1 | 2 }
+  | { type: 'create_room'; playerName: string; teamSize?: 1 | 2; customMode?: boolean }
   | { type: 'join_room'; code: string; playerName: string }
   | { type: 'select_fighter'; fighterId: FighterId }
+  | { type: 'set_team'; team: 0 | 1 }
   | { type: 'set_hp_multiplier'; hpMultiplier: number }
   | { type: 'set_stage_theme'; stageTheme: StageTheme }
   | { type: 'toggle_ready'; ready: boolean }
+  | { type: 'start_custom_match' }
   | { type: 'input'; input: InputState }
   | { type: 'request_rematch' }
   | { type: 'client_ping'; ts: number }

@@ -46,18 +46,20 @@ function buildHudSnapshot(
   pingMs: number | null = null,
   fps: number | null = null
 ): HudSnapshot {
-  const f0 = state.fighters[0];
-  const f1 = state.fighters[1];
-  const is2v2 = state.fighters.length >= 4;
-  const team0Hp = is2v2 ? state.fighters.filter((f) => (f.team ?? f.slot % 2) === 0).reduce((s, f) => s + f.hp, 0) : f0.hp;
-  const team0Max = is2v2 ? state.fighters.filter((f) => (f.team ?? f.slot % 2) === 0).reduce((s, f) => s + f.maxHp, 0) : f0.maxHp;
-  const team1Hp = is2v2 ? state.fighters.filter((f) => (f.team ?? f.slot % 2) === 1).reduce((s, f) => s + f.hp, 0) : f1.hp;
-  const team1Max = is2v2 ? state.fighters.filter((f) => (f.team ?? f.slot % 2) === 1).reduce((s, f) => s + f.maxHp, 0) : f1.maxHp;
+  const t0 = state.fighters.filter((f) => (f.team ?? f.slot % 2) === 0);
+  const t1 = state.fighters.filter((f) => (f.team ?? f.slot % 2) === 1);
+  const f0 = t0[0] ?? state.fighters[0];
+  const f1 = t1[0] ?? f0;
+  const isTeamBar = state.fighters.length !== 2 || t0.length !== 1 || t1.length !== 1;
+  const team0Hp = t0.reduce((s, f) => s + f.hp, 0);
+  const team0Max = Math.max(1, t0.reduce((s, f) => s + f.maxHp, 0));
+  const team1Hp = t1.reduce((s, f) => s + f.hp, 0);
+  const team1Max = Math.max(1, t1.reduce((s, f) => s + f.maxHp, 0));
   return {
     p1Id: f0.fighterId,
     p2Id: f1.fighterId,
-    p1Name: is2v2 ? `TEAM XANH` : p1Label,
-    p2Name: is2v2 ? `TEAM ĐỎ` : p2Label,
+    p1Name: isTeamBar ? `TEAM XANH (${t0.length})` : p1Label,
+    p2Name: isTeamBar ? `TEAM ĐỎ (${t1.length})` : p2Label,
     p1Hp: team0Hp,
     p1MaxHp: team0Max,
     p1GhostHp: ghostHp[0],
@@ -265,7 +267,8 @@ export default function App() {
       let sub = 'Bá chủ Đại chiến bố đời K24!';
       let iWonForStats: boolean | null = null;
       if (modeRef.current === 'online' && onlineSlotRef.current !== null) {
-        const myTeam = onlineSlotRef.current % 2;
+        const myF = state.fighters.find((f) => f.slot === onlineSlotRef.current);
+        const myTeam = myF?.team ?? onlineSlotRef.current % 2;
         const winTeam = winSlot % 2;
         const iWon = winTeam === myTeam;
         iWonForStats = iWon;
@@ -398,7 +401,7 @@ export default function App() {
               if (!prev) continue;
               const driftX = Math.abs(cur.x - prev.x);
               const driftY = Math.abs(cur.y - prev.y);
-              if (i === mySlot) {
+              if (cur.slot === mySlot) {
                 if (driftX < 65 && driftY < 65 && (cur.action === 'idle' || cur.action === 'walk' || cur.action === 'jump')) {
                   // Keep local forward prediction smooth; only gently blend tiny drift toward server
                   cur.x = prev.x + (cur.x - prev.x) * 0.14;
@@ -625,7 +628,7 @@ export default function App() {
       if (cores <= 2 || mem <= 2) {
         lowQualityRef.current = true;
       }
-      const dprCap = lowQualityRef.current ? 1.15 : isPhoneSize ? 1.75 : 2;
+      const dprCap = lowQualityRef.current ? 1 : isPhoneSize ? 1.75 : 2;
       const dpr = Math.min(window.devicePixelRatio || 1, dprCap);
       canvas.width = Math.round(width * dpr);
       canvas.height = Math.round(height * dpr);
@@ -720,7 +723,7 @@ export default function App() {
             const remoteLerp = 1 - Math.exp(-26 * dt);
             for (let i = 0; i < state.fighters.length; i++) {
               const f = state.fighters[i];
-              if (i === mySlot) {
+              if (f.slot === mySlot) {
                 if (f.action === 'idle' || f.action === 'walk' || f.action === 'jump') {
                   const spec = getFighterSpec(f.fighterId);
                   const effInput = f.confuseTimer > 0
@@ -734,11 +737,21 @@ export default function App() {
                   f.vx += (targetVx - f.vx) * (1 - Math.exp(-26 * dt));
                   if (Math.abs(f.vx) < 4) f.vx = 0;
 
+                  const jumpJustPressed = effInput.jump && !f.prevInput.jump;
                   if (effInput.jump && f.grounded) {
                     f.vy = -spec.jumpForce;
                     f.grounded = false;
+                    f.doubleJumpUsed = false;
+                    f.flipTimer = 0;
+                    f.action = 'jump';
+                  } else if (jumpJustPressed && !f.grounded && !f.doubleJumpUsed) {
+                    f.vy = -spec.jumpForce * 0.96;
+                    f.doubleJumpUsed = true;
+                    f.flipTimer = 0.44;
                     f.action = 'jump';
                   }
+                  f.prevInput.jump = effInput.jump;
+                  f.flipTimer = Math.max(0, (f.flipTimer ?? 0) - dt);
 
                   const prevY = f.y;
                   f.x = Math.max(ARENA_LEFT, Math.min(ARENA_RIGHT, f.x + f.vx * dt));
@@ -751,6 +764,8 @@ export default function App() {
                           f.y = plat.y;
                           f.vy = 0;
                           f.grounded = true;
+                          f.doubleJumpUsed = false;
+                          f.flipTimer = 0;
                           break;
                         }
                       }
@@ -759,6 +774,8 @@ export default function App() {
                       f.y = GROUND_Y;
                       f.vy = 0;
                       f.grounded = true;
+                      f.doubleJumpUsed = false;
+                      f.flipTimer = 0;
                     }
                   } else {
                     f.walkCycle += Math.abs(f.vx * dt) * 0.065;
@@ -830,6 +847,7 @@ export default function App() {
 
           // Sub-frame linear interpolation eliminates 60Hz stutter on 90/120/144Hz displays
           if (
+            simAccum > 0.0005 &&
             state.tick > 1 &&
             prevFighterPos.length === state.fighters.length &&
             state.phase === 'fighting' &&
@@ -869,14 +887,15 @@ export default function App() {
           }
         }
 
-        // Smooth trailing ghost HP bar decay (supports Team HP in 2v2!)
-        const is2v2 = state.fighters.length >= 4;
-        const targets: [number, number] = is2v2
-          ? [
-              state.fighters.filter((f) => (f.team ?? f.slot % 2) === 0).reduce((s, f) => s + f.hp, 0),
-              state.fighters.filter((f) => (f.team ?? f.slot % 2) === 1).reduce((s, f) => s + f.hp, 0),
-            ]
-          : [state.fighters[0].hp, state.fighters[1].hp];
+        // Smooth trailing ghost HP bar decay (supports 1v1, 2v2 & asymmetric custom teams!)
+        let t0Hp = 0;
+        let t1Hp = 0;
+        for (let i = 0; i < state.fighters.length; i++) {
+          const f = state.fighters[i];
+          if ((f.team ?? f.slot % 2) === 0) t0Hp += f.hp;
+          else t1Hp += f.hp;
+        }
+        const targets: [number, number] = [t0Hp, t1Hp];
         for (let i = 0; i < 2; i++) {
           const targetHp = targets[i];
           if (ghostHpRef.current[i] > targetHp) {
@@ -1036,7 +1055,7 @@ export default function App() {
   }, []);
 
   const handleCreateRoom = useCallback(
-    async (playerName: string, teamSize: 1 | 2 = 1) => {
+    async (playerName: string, teamSize: 1 | 2 = 1, customMode = false) => {
       soundEngine.unlock();
       soundEngine.playClick();
       setLobbyConnecting(true);
@@ -1044,7 +1063,7 @@ export default function App() {
       try {
         const sock = ensureSocket();
         await sock.connect();
-        sock.send({ type: 'create_room', playerName, teamSize });
+        sock.send({ type: 'create_room', playerName, teamSize, customMode });
       } catch (err) {
         setLobbyConnecting(false);
         setLobbyError(err instanceof Error ? err.message : 'Không thể tạo phòng.');
@@ -1052,6 +1071,18 @@ export default function App() {
     },
     [ensureSocket]
   );
+
+  const handleSetTeam = useCallback((team: 0 | 1) => {
+    soundEngine.unlock();
+    soundEngine.playClick();
+    socketRef.current?.send({ type: 'set_team', team });
+  }, []);
+
+  const handleStartCustomMatch = useCallback(() => {
+    soundEngine.unlock();
+    soundEngine.playClick();
+    socketRef.current?.send({ type: 'start_custom_match' });
+  }, []);
 
   const handleJoinRoom = useCallback(
     async (code: string, playerName: string) => {
@@ -1210,6 +1241,8 @@ export default function App() {
           onlineRoom={onlineRoom}
           onlineSlot={onlineSlot}
           onToggleReady={handleToggleReady}
+          onSetTeam={handleSetTeam}
+          onStartCustomMatch={handleStartCustomMatch}
         />
       )}
 

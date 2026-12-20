@@ -396,11 +396,16 @@ function drawStageBackdrop(
   }
 }
 
+let lastFloorGradCtx: CanvasRenderingContext2D | null = null;
+let cachedFightGlow: CanvasGradient | null = null;
+let cachedFloorGrad: CanvasGradient | null = null;
+
 function drawArenaFloor(
   ctx: CanvasRenderingContext2D,
   timeSec: number,
   excitement = 0,
-  theme: StageTheme = 'sunset'
+  theme: StageTheme = 'sunset',
+  lowQuality = false
 ): void {
   // Festive overhead pennant flags swaying in the breeze!
   ctx.save();
@@ -443,8 +448,8 @@ function drawArenaFloor(
     ctx.beginPath();
     ctx.ellipse(cx, GROUND_Y - 6 - hop * 0.6, 16, 16, 0, Math.PI, Math.PI * 2);
     ctx.fill();
-    // Raised arms & colorful cheering signs during big moments!
-    if (hype > 0.32 && i % 5 === 1) {
+    // Raised arms & colorful cheering signs during big moments (skipped on lowQuality for max FPS!)
+    if (!lowQuality && hype > 0.32 && i % 5 === 1) {
       const signY = GROUND_Y - 62 - hop;
       ctx.fillStyle = i % 2 === 0 ? '#FDE047' : '#38BDF8';
       drawRoundedRect(ctx, cx - 18, signY - 12, 36, 18, 4);
@@ -458,20 +463,21 @@ function drawArenaFloor(
   }
   ctx.restore();
 
-  // Soft bright atmospheric horizon glow behind fighters for instant figure-ground clarity!
-  const fightGlow = ctx.createLinearGradient(0, GROUND_Y - 210, 0, GROUND_Y + 6);
-  fightGlow.addColorStop(0, 'rgba(255, 247, 237, 0)');
-  fightGlow.addColorStop(0.65, 'rgba(255, 237, 213, 0.22)');
-  fightGlow.addColorStop(1, 'rgba(253, 224, 71, 0.30)');
-  ctx.fillStyle = fightGlow;
+  // Soft bright atmospheric horizon glow behind fighters (cached gradient per ctx!)
+  if (lastFloorGradCtx !== ctx || !cachedFightGlow || !cachedFloorGrad) {
+    lastFloorGradCtx = ctx;
+    cachedFightGlow = ctx.createLinearGradient(0, GROUND_Y - 210, 0, GROUND_Y + 6);
+    cachedFightGlow.addColorStop(0, 'rgba(255, 247, 237, 0)');
+    cachedFightGlow.addColorStop(0.65, 'rgba(255, 237, 213, 0.22)');
+    cachedFightGlow.addColorStop(1, 'rgba(253, 224, 71, 0.30)');
+    cachedFloorGrad = ctx.createLinearGradient(0, GROUND_Y - 8, 0, GROUND_Y + 220);
+    cachedFloorGrad.addColorStop(0, '#334155');
+    cachedFloorGrad.addColorStop(0.16, '#1E293B');
+    cachedFloorGrad.addColorStop(1, '#0B1120');
+  }
+  ctx.fillStyle = cachedFightGlow;
   ctx.fillRect(-160, GROUND_Y - 210, ARENA_WIDTH + 320, 216);
-
-  // Vibrant comic arena concrete floor with bold hazard stripes
-  const floorGrad = ctx.createLinearGradient(0, GROUND_Y - 8, 0, GROUND_Y + 220);
-  floorGrad.addColorStop(0, '#334155');
-  floorGrad.addColorStop(0.16, '#1E293B');
-  floorGrad.addColorStop(1, '#0B1120');
-  ctx.fillStyle = floorGrad;
+  ctx.fillStyle = cachedFloorGrad;
   ctx.fillRect(-160, GROUND_Y - 4, ARENA_WIDTH + 320, 230);
 
   // Glowing golden-teal top arena curb
@@ -692,12 +698,24 @@ function drawFighterBody(
     squashY: number;
     actionProgress: number;
     comboStep?: number;
+    flipAngle?: number;
   }
 ): void {
   const spec = getFighterSpec(fighterId);
   const scale = spec.heightScale * 1.18;
 
   ctx.save();
+  if (opts.flipAngle) {
+    // 360-degree double-jump somersault spin around fighter torso center + crisp cyan wind ring!
+    ctx.strokeStyle = 'rgba(56, 189, 248, 0.62)';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.arc(0, -68, 56, opts.flipAngle, opts.flipAngle + Math.PI * 1.35);
+    ctx.stroke();
+    ctx.translate(0, -68);
+    ctx.rotate(opts.facing * opts.flipAngle);
+    ctx.translate(0, 68);
+  }
   ctx.scale(opts.facing * opts.squashX * scale, opts.squashY * scale);
 
   // Special Tire Transform for Bủ Ngao!
@@ -2181,11 +2199,25 @@ export function renderMatchFrame(
   const frameDt = Math.min(0.05, Math.max(0.001, timeSec - lastRenderTimeSec));
   lastRenderTimeSec = timeSec;
 
-  // Compute camera center & spread across ALL living fighters (supports 1v1 and 2v2 cleanly!)
-  const living = state.fighters.filter((f) => f.action !== 'ko');
-  const camList = living.length > 0 ? living : state.fighters;
-  const minX = Math.min(...camList.map((f) => f.x));
-  const maxX = Math.max(...camList.map((f) => f.x));
+  // Zero-allocation camera center & spread loop across ALL living fighters (supports 1v1, 2v2 & custom!)
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let hasLiving = false;
+  for (let i = 0; i < state.fighters.length; i++) {
+    const f = state.fighters[i];
+    if (f.action === 'ko') continue;
+    hasLiving = true;
+    if (f.x < minX) minX = f.x;
+    if (f.x > maxX) maxX = f.x;
+  }
+  if (!hasLiving) {
+    for (let i = 0; i < state.fighters.length; i++) {
+      const x = state.fighters[i].x;
+      if (x < minX) minX = x;
+      if (x > maxX) maxX = x;
+    }
+  }
+  if (!Number.isFinite(minX)) { minX = ARENA_WIDTH * 0.5; maxX = minX; }
   const midX = (minX + maxX) * 0.5;
   const separation = maxX - minX;
 
@@ -2252,7 +2284,7 @@ export function renderMatchFrame(
   ctx.translate(screenCenterX - camWorldX * worldScale, screenGroundY - GROUND_Y * worldScale);
   ctx.scale(worldScale, worldScale);
 
-  drawArenaFloor(ctx, timeSec, state.crowdExcitement ?? 0, activeTheme);
+  drawArenaFloor(ctx, timeSec, state.crowdExcitement ?? 0, activeTheme, Boolean(renderOpts?.lowQuality));
 
   // Render Chaos Items (Trà Sữa / Vé Số / Pin Bosch / Mũ Bảo Hiểm)
   if (state.items && state.items.length > 0) {
@@ -2593,6 +2625,7 @@ export function renderMatchFrame(
       squashY: f.squashY,
       actionProgress: progress,
       comboStep: f.comboStep,
+      flipAngle: (f.flipTimer ?? 0) > 0 ? (1 - (f.flipTimer ?? 0) / 0.44) * Math.PI * 2 : 0,
     });
     ctx.restore();
 

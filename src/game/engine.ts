@@ -93,6 +93,10 @@ function teamOf(slot: number): 0 | 1 {
   return slot % 2 === 0 ? 0 : 1;
 }
 
+function findFighterBySlot(state: MatchState, slot: number): FighterState | undefined {
+  return state.fighters.find((f) => f.slot === slot);
+}
+
 function getLivingNearestOpponent(state: MatchState, self: FighterState): FighterState {
   const myTeam = self.team ?? teamOf(self.slot);
   let best: FighterState | null = null;
@@ -109,14 +113,22 @@ function getLivingNearestOpponent(state: MatchState, self: FighterState): Fighte
   return best ?? state.fighters.find((f) => (f.team ?? teamOf(f.slot)) !== myTeam) ?? self;
 }
 
-function createFighterState(slot: number, fighterId: FighterId, hpMultiplier = 1, teamSize: 1 | 2 = 1): FighterState {
+function createFighterState(
+  slot: number,
+  fighterId: FighterId,
+  hpMultiplier = 1,
+  teamSize: 1 | 2 = 1,
+  teamOverride?: 0 | 1,
+  spawnXOverride?: number
+): FighterState {
   const spec = getFighterSpec(fighterId);
   const scaledHp = Math.max(40, Math.round(spec.maxHp * clamp(hpMultiplier, 0.5, 5)));
-  const team = teamOf(slot);
+  const team = teamOverride ?? teamOf(slot);
   const spawnX =
-    teamSize === 2
+    spawnXOverride ??
+    (teamSize === 2
       ? slot === 0 ? 440 : slot === 2 ? 620 : slot === 1 ? 1080 : 1260
-      : slot === 0 ? 580 : 1120;
+      : slot === 0 ? 580 : 1120);
   return {
     slot,
     team,
@@ -162,7 +174,58 @@ function createFighterState(slot: number, fighterId: FighterId, hpMultiplier = 1
     skill1BufferedTimer: 0,
     skill2BufferedTimer: 0,
     ultBufferedTimer: 0,
+    doubleJumpUsed: false,
+    flipTimer: 0,
     prevInput: emptyInput(),
+  };
+}
+
+export function createCustomMatchState(
+  entries: { slot: number; fighterId: FighterId; team: 0 | 1 }[],
+  hpMultiplier = 1
+): MatchState {
+  const mult = clamp(hpMultiplier, 0.5, 5);
+  const t0 = entries.filter((e) => e.team === 0);
+  const t1 = entries.filter((e) => e.team === 1);
+  const fighters = entries.map((e) => {
+    const group = e.team === 0 ? t0 : t1;
+    const idx = group.indexOf(e);
+    const base = e.team === 0 ? 520 : 1180;
+    const spread = (idx - (group.length - 1) * 0.5) * 140;
+    return createFighterState(e.slot, e.fighterId, mult, group.length > 1 ? 2 : 1, e.team, clamp(base + spread, ARENA_LEFT + 80, ARENA_RIGHT - 80));
+  });
+  return {
+    tick: 0,
+    round: 1,
+    maxRounds: 3,
+    wins: [0, 0],
+    phase: 'countdown',
+    phaseTimer: 1.15,
+    roundTimer: ROUND_DURATION,
+    hitstopTimer: 0,
+    shakeTrauma: 0,
+    ultFlashTimer: 0,
+    ultFlashColor: '#E11D48',
+    ultBannerText: '',
+    ultBannerSlot: 0,
+    winnerSlot: null,
+    roundWinnerSlot: null,
+    hpMultiplier: mult,
+    teamSize: fighters.length > 2 ? 2 : 1,
+    items: [],
+    itemSpawnTimer: 8.5,
+    hazard: null,
+    hazardCooldown: 12.5,
+    crowdExcitement: 0.15,
+    lastHitZoomTimer: 0,
+    lastHitFocusX: ARENA_WIDTH / 2,
+    fighters,
+    projectiles: [],
+    callouts: [],
+    events: [],
+    nextEntityId: 1,
+    damageDealt: [0, 0],
+    maxCombo: [0, 0],
   };
 }
 
@@ -219,10 +282,16 @@ export function createMatchState(
 
 export function resetForNextRound(state: MatchState): void {
   const mult = state.hpMultiplier ?? 1;
-  const teamSize: 1 | 2 = state.fighters.length >= 4 ? 2 : 1;
-  const nextFighters = state.fighters.map((oldF, idx) => {
+  const t0 = state.fighters.filter((f) => (f.team ?? teamOf(f.slot)) === 0);
+  const t1 = state.fighters.filter((f) => (f.team ?? teamOf(f.slot)) === 1);
+  const nextFighters = state.fighters.map((oldF) => {
+    const team = oldF.team ?? teamOf(oldF.slot);
+    const group = team === 0 ? t0 : t1;
+    const idx = group.indexOf(oldF);
+    const base = team === 0 ? 520 : 1180;
+    const spread = (idx - (group.length - 1) * 0.5) * 140;
     const prevEnergy = Math.min(40, Math.round(oldF.energy * 0.45));
-    const nf = createFighterState(idx, oldF.fighterId, mult, teamSize);
+    const nf = createFighterState(oldF.slot, oldF.fighterId, mult, group.length > 1 ? 2 : 1, team, clamp(base + spread, ARENA_LEFT + 80, ARENA_RIGHT - 80));
     nf.energy = Math.max(25, prevEnergy);
     return nf;
   });
@@ -330,7 +399,7 @@ function applyDamage(
   if (defender.action === 'ko' || state.phase !== 'fighting') return false;
   if (defender.invulnTimer > 0) return false;
 
-  const attacker = state.fighters[attackerSlot] ?? state.fighters[0];
+  const attacker = findFighterBySlot(state, attackerSlot) ?? state.fighters[0];
   const atkTeam = attacker.team ?? teamOf(attackerSlot);
   const defTeam = defender.team ?? teamOf(defender.slot);
   if (atkTeam === defTeam) return false;
@@ -789,6 +858,11 @@ function startSkill2(state: MatchState, f: FighterState, opp: FighterState): voi
   f.cdSkill2 = spec.skill2.cooldown;
   f.action = 'skill2';
   f.actionHitApplied = false;
+  // Air Skill 2 hang-time so aerial skills feel responsive instead of plummeting!
+  if (!f.grounded) {
+    f.vy = Math.min(f.vy, -110);
+    f.flipTimer = 0;
+  }
 
   switch (f.fighterId) {
     case 'chi_nho': {
@@ -1042,6 +1116,10 @@ function startUltimate(state: MatchState, f: FighterState): void {
   f.actionHitApplied = false;
   f.invulnTimer = ULT_INTRO_DURATION + 0.35;
   f.vx = 0;
+  if (!f.grounded) {
+    f.vy = Math.min(f.vy, -80);
+    f.flipTimer = 0;
+  }
 
   // Super Freeze Cut-In Intro FIRST, then payload fires when ultIntroTimer hits 0!
   state.hitstopTimer = 0;
@@ -1574,15 +1652,16 @@ function stepFighter(
             confuse: 1.2,
           });
         }
-      } else if (f.fighterId === 'bu_ngao' && f.grounded && progress >= 0.45) {
+      } else if (f.fighterId === 'bu_ngao' && progress >= 0.45) {
         f.actionHitApplied = true;
         state.shakeTrauma = clamp(state.shakeTrauma + 0.45, 0, 1);
+        const waveY = Math.min(GROUND_Y, f.y) - 26;
         [-1, 1].forEach((dir) => {
           spawnProjectile(state, {
             ownerSlot: f.slot,
             kind: 'tire_shockwave',
             x: f.x + dir * 48,
-            y: GROUND_Y - 26,
+            y: waveY,
             vx: dir * 460,
             vy: 0,
             radius: 36,
@@ -1664,16 +1743,28 @@ function stepFighter(
         if (f.grounded) f.action = 'idle';
       }
 
-      // Jump with coyote & input buffering
+      // Jump with coyote/buffering + Double-Jump Front-Flip Somersault!
       if (f.jumpBufferedTimer > 0 && f.coyoteTimer > 0) {
         f.vy = -spec.jumpForce * (f.speedBuffTimer > 0 ? 1.08 : 1);
         f.grounded = false;
         f.coyoteTimer = 0;
         f.jumpBufferedTimer = 0;
+        f.doubleJumpUsed = false;
+        f.flipTimer = 0;
         f.action = 'jump';
         f.squashX = 0.84;
         f.squashY = 1.18;
         emitEvent(state, 'jump', f.x, f.y, f.slot, '#CBD5E1', 0.7);
+      } else if (!f.grounded && !f.doubleJumpUsed && justPressed.jump) {
+        f.vy = -spec.jumpForce * 0.96 * (f.speedBuffTimer > 0 ? 1.06 : 1);
+        f.doubleJumpUsed = true;
+        f.flipTimer = 0.44;
+        f.jumpBufferedTimer = 0;
+        f.action = 'jump';
+        f.squashX = 0.88;
+        f.squashY = 1.16;
+        emitEvent(state, 'jump', f.x, f.y - 24, f.slot, '#38BDF8', 1.1);
+        addCallout(state, f.x, f.y - 110, 'NHÀO LỘN!', '#38BDF8', 0.55, 0.9);
       }
     }
   } else if (f.action === 'hurt' || f.action === 'ko' || f.action === 'attack') {
@@ -1685,7 +1776,10 @@ function stepFighter(
 
   // Full-height consistent jump arc so a single mobile tap always clears platforms cleanly!
 
-  // Yoga float holds altitude gently
+  // Update somersault spin timer
+  f.flipTimer = Math.max(0, (f.flipTimer ?? 0) - dt);
+
+  // Yoga float holds altitude gently; aerial skills get subtle anti-gravity hang-time!
   if (f.specialForm === 'yoga' && f.action === 'skill2') {
     f.y += (GROUND_Y - 58 - f.y) * Math.min(1, dt * 8);
     f.vy = 0;
@@ -1694,7 +1788,8 @@ function stepFighter(
     // Gravity & position integration
     const prevX = f.x;
     const prevY = f.y;
-    f.vy += GRAVITY * dt;
+    const isAirSkill = !f.grounded && (f.action === 'skill1' || f.action === 'skill2' || f.action === 'ult');
+    f.vy += GRAVITY * (isAirSkill ? 0.42 : 1) * dt;
     f.x += f.vx * dt;
     f.y += f.vy * dt;
 
@@ -1722,6 +1817,8 @@ function stepFighter(
           f.y = plat.y;
           f.vy = 0;
           f.grounded = true;
+          f.doubleJumpUsed = false;
+          f.flipTimer = 0;
           landedOnPlatform = true;
           if (f.action === 'jump') {
             f.action = Math.abs(f.vx) > 20 ? 'walk' : 'idle';
@@ -1744,6 +1841,8 @@ function stepFighter(
       f.y = GROUND_Y;
       f.vy = 0;
       f.grounded = true;
+      f.doubleJumpUsed = false;
+      f.flipTimer = 0;
       if (f.action === 'jump') {
         f.action = Math.abs(f.vx) > 20 ? 'walk' : 'idle';
       }
@@ -1858,7 +1957,8 @@ function stepProjectiles(state: MatchState, dt: number): void {
     );
     const target =
       livingEnemies.sort((a, b) => Math.hypot(a.x - p.x, a.y - p.y) - Math.hypot(b.x - p.x, b.y - p.y))[0] ??
-      state.fighters[p.ownerSlot === 0 ? 1 : 0];
+      state.fighters.find((f) => f.slot !== p.ownerSlot) ??
+      state.fighters[0];
     const targetSlot = target.slot;
     if (p.homing && p.ttl > 0.25 && target) {
       const tx = target.x - p.x;
@@ -1941,7 +2041,7 @@ function stepProjectiles(state: MatchState, dt: number): void {
 
         // Bố Khang steals +12 Nộ when opponent falls for his fake gift trap!
         if (p.kind === 'fake_gift') {
-          const caster = state.fighters[p.ownerSlot];
+          const caster = findFighterBySlot(state, p.ownerSlot) ?? state.fighters[0];
           caster.energy = clamp(caster.energy + 12, 0, caster.maxEnergy);
           emitEvent(state, 'skill_bluff_trap', p.x, p.y, p.ownerSlot, '#FDE047', 1.5);
           state.shakeTrauma = clamp(state.shakeTrauma + 0.36, 0, 1);
@@ -2193,7 +2293,7 @@ export function stepMatch(
   if ((state.ultIntroTimer ?? 0) > 0) {
     state.ultIntroTimer = Math.max(0, (state.ultIntroTimer ?? 0) - dt);
     if ((state.ultIntroTimer ?? 0) <= 0 && state.ultPendingSlot !== null && state.ultPendingSlot !== undefined) {
-      const caster = state.fighters[state.ultPendingSlot];
+      const caster = findFighterBySlot(state, state.ultPendingSlot);
       state.ultPendingSlot = null;
       if (caster && caster.action !== 'ko') {
         fireUltimatePayload(state, caster);

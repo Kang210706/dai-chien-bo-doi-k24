@@ -18,7 +18,7 @@ interface OnlineLobbyModalProps {
   room: RoomSnapshot | null;
   connecting: boolean;
   error: string | null;
-  onCreateRoom: (playerName: string, teamSize: 1 | 2) => void;
+  onCreateRoom: (playerName: string, teamSize: 1 | 2, customMode?: boolean) => void;
   onJoinRoom: (code: string, playerName: string) => void;
   onBack: () => void;
 }
@@ -61,6 +61,7 @@ export function OnlineLobbyModal({
 }: OnlineLobbyModalProps) {
   const [playerName, setPlayerName] = useState('Chiến thần K24');
   const [teamSize, setTeamSize] = useState<1 | 2>(1);
+  const [customMode, setCustomMode] = useState(false);
   const [codeInput, setCodeInput] = useState(initialCode);
   const [copiedType, setCopiedType] = useState<'code' | 'link' | 'fail' | null>(null);
   const [inviteStatus, setInviteStatus] = useState<'checking' | 'found' | 'missing' | null>(
@@ -273,35 +274,51 @@ export function OnlineLobbyModal({
               />
             </div>
 
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-3 gap-1.5">
               <button
                 type="button"
-                onClick={() => setTeamSize(1)}
-                className={`min-h-[42px] rounded-xl font-bold text-sm border transition-all cursor-pointer ${
-                  teamSize === 1
+                onClick={() => { setTeamSize(1); setCustomMode(false); }}
+                className={`min-h-[42px] px-1 rounded-xl font-bold text-xs border transition-all cursor-pointer ${
+                  !customMode && teamSize === 1
                     ? 'bg-[#3E9E98] border-teal-200 text-[#051419]'
                     : 'bg-[#09161D] border-slate-700 text-slate-300'
                 }`}
               >
-                Solo 1vs1 (2 người)
+                Solo 1vs1
               </button>
               <button
                 type="button"
-                onClick={() => setTeamSize(2)}
-                className={`min-h-[42px] rounded-xl font-bold text-sm border transition-all cursor-pointer ${
-                  teamSize === 2
+                onClick={() => { setTeamSize(2); setCustomMode(false); }}
+                className={`min-h-[42px] px-1 rounded-xl font-bold text-xs border transition-all cursor-pointer ${
+                  !customMode && teamSize === 2
                     ? 'bg-amber-500 border-amber-200 text-[#1C1917]'
                     : 'bg-[#09161D] border-slate-700 text-slate-300'
                 }`}
               >
-                Đấu 2vs2 (4 người)
+                Đấu 2vs2
+              </button>
+              <button
+                type="button"
+                onClick={() => { setTeamSize(2); setCustomMode(true); }}
+                className={`min-h-[42px] px-1 rounded-xl font-bold text-xs border transition-all cursor-pointer ${
+                  customMode
+                    ? 'bg-fuchsia-500 border-fuchsia-200 text-white'
+                    : 'bg-[#09161D] border-slate-700 text-slate-300'
+                }`}
+              >
+                Tự Do (Team)
               </button>
             </div>
+            {customMode && (
+              <p className="text-[11px] text-fuchsia-200/90 text-center -mt-2">
+                Vào phòng tự chọn Team Xanh / Team Đỏ, không cần đủ đều 2 bên (1v2, 1v3, 2v2 hoặc test solo)!
+              </p>
+            )}
 
             <button
               type="button"
               disabled={connecting}
-              onClick={() => onCreateRoom(playerName, teamSize)}
+              onClick={() => onCreateRoom(playerName, teamSize, customMode)}
               className="w-full min-h-[52px] px-5 py-3 rounded-xl bg-[#E11D48] hover:bg-[#BE123C] disabled:opacity-60 text-white font-bold text-base flex items-center justify-center gap-2.5 cursor-pointer shadow-lg shadow-rose-950/40"
             >
               {connecting ? <Loader2 className="w-5 h-5 animate-spin" /> : <PlusCircle className="w-5 h-5" />}

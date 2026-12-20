@@ -7,6 +7,7 @@ class SoundEngine {
   private sfxMuted = false;
   private bgmInterval: number | null = null;
   private bgmStep = 0;
+  private bgmIntense = false;
 
   private ensureContext(): AudioContext | null {
     if (this.muted) return null;
@@ -242,29 +243,71 @@ class SoundEngine {
         this.playTone(190, 36, 0.55, 'sawtooth', 0.26);
         this.playNoise(0.42, 480, 0.26);
         break;
-      case 'victory':
-        this.playTone(523, 523, 0.14, 'triangle', 0.14, 0);
-        this.playTone(659, 659, 0.14, 'triangle', 0.14, 0.14);
-        this.playTone(784, 784, 0.14, 'triangle', 0.14, 0.28);
-        this.playTone(1046, 1046, 0.36, 'triangle', 0.16, 0.42);
+      case 'clash':
+        this.playTone(1240, 260, 0.16, 'sawtooth', 0.19);
+        this.playTone(1880, 920, 0.12, 'triangle', 0.15, 0.02);
+        this.playNoise(0.14, 2400, 0.2);
         break;
+      case 'item_pickup':
+        this.playTone(660, 990, 0.09, 'triangle', 0.13, 0);
+        this.playTone(990, 1320, 0.12, 'sine', 0.13, 0.07);
+        this.playTone(1320, 1760, 0.16, 'sine', 0.12, 0.14);
+        break;
+      case 'hazard_warn':
+        this.playTone(860, 620, 0.12, 'square', 0.09, 0);
+        this.playTone(860, 620, 0.12, 'square', 0.09, 0.18);
+        break;
+      case 'victory':
+        // Celebratory brass horn fanfare!
+        this.playTone(523, 523, 0.12, 'sawtooth', 0.11, 0);
+        this.playTone(659, 659, 0.12, 'sawtooth', 0.11, 0.11);
+        this.playTone(784, 784, 0.12, 'sawtooth', 0.12, 0.22);
+        this.playTone(1046, 1046, 0.42, 'triangle', 0.18, 0.34);
+        this.playTone(523, 523, 0.42, 'triangle', 0.11, 0.34);
+        break;
+      case 'defeat':
+        // Hilarious descending wah-wah trombone for "Gà vậy ba"!
+        this.playTone(392, 370, 0.22, 'sawtooth', 0.13, 0);
+        this.playTone(370, 349, 0.22, 'sawtooth', 0.13, 0.24);
+        this.playTone(349, 329, 0.24, 'sawtooth', 0.13, 0.48);
+        this.playTone(311, 220, 0.55, 'sawtooth', 0.15, 0.74);
+        break;
+    }
+  }
+
+  private restartBgmLoop(): void {
+    this.stopBgm();
+    if (this.muted || this.bgmMuted || typeof window === 'undefined') return;
+    const bassNotes = this.bgmIntense
+      ? [110, 146.8, 110, 164.8, 123.5, 164.8, 146.8, 196]
+      : [110, 110, 130.8, 146.8, 110, 110, 164.8, 146.8];
+    const leadNotes = this.bgmIntense
+      ? [523.25, 659.25, 587.3, 784, 659.25, 880, 784, 659.25]
+      : [440, 0, 523.25, 587.3, 659.25, 0, 587.3, 523.25];
+    const stepMs = this.bgmIntense ? 155 : 240;
+    this.bgmInterval = window.setInterval(() => {
+      if (this.muted || !this.ctx || this.ctx.state !== 'running') return;
+      const idx = this.bgmStep % bassNotes.length;
+      this.playTone(bassNotes[idx], bassNotes[idx] * 0.98, this.bgmIntense ? 0.12 : 0.16, this.bgmIntense ? 'sawtooth' : 'triangle', this.bgmIntense ? 0.032 : 0.035);
+      const lead = leadNotes[idx];
+      if (lead > 0 && (this.bgmIntense || this.bgmStep % 2 === 0)) {
+        this.playTone(lead, lead, 0.1, 'square', this.bgmIntense ? 0.022 : 0.018, 0.03);
+      }
+      this.bgmStep += 1;
+    }, stepMs);
+  }
+
+  setBgmIntensity(intense: boolean): void {
+    if (this.bgmIntense === intense) return;
+    this.bgmIntense = intense;
+    if (this.bgmInterval !== null) {
+      this.restartBgmLoop();
     }
   }
 
   startBgm(): void {
     if (this.muted || this.bgmMuted || this.bgmInterval !== null || typeof window === 'undefined') return;
-    const bassNotes = [110, 110, 130.8, 146.8, 110, 110, 164.8, 146.8];
-    const leadNotes = [440, 0, 523.25, 587.3, 659.25, 0, 587.3, 523.25];
-    this.bgmInterval = window.setInterval(() => {
-      if (this.muted || !this.ctx || this.ctx.state !== 'running') return;
-      const idx = this.bgmStep % bassNotes.length;
-      this.playTone(bassNotes[idx], bassNotes[idx] * 0.98, 0.16, 'triangle', 0.035);
-      const lead = leadNotes[idx];
-      if (lead > 0 && this.bgmStep % 2 === 0) {
-        this.playTone(lead, lead, 0.12, 'square', 0.018, 0.04);
-      }
-      this.bgmStep += 1;
-    }, 240);
+    this.restartBgmLoop();
   }
 
   stopBgm(): void {

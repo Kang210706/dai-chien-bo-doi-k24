@@ -1,14 +1,17 @@
 import { getFighterSpec } from './roster.ts';
 import type {
+  ArenaItem,
   ComicCallout,
   FighterId,
   FighterState,
   InputState,
+  ItemKind,
   MatchEvent,
   MatchEventType,
   MatchState,
   ProjectileKind,
   ProjectileState,
+  StageHazard,
 } from './types.ts';
 
 export const ARENA_WIDTH = 1700;
@@ -162,6 +165,13 @@ export function createMatchState(
     roundWinnerSlot: null,
     hpMultiplier: mult,
     teamSize,
+    items: [],
+    itemSpawnTimer: 8.5,
+    hazard: null,
+    hazardCooldown: 12.5,
+    crowdExcitement: 0.15,
+    lastHitZoomTimer: 0,
+    lastHitFocusX: ARENA_WIDTH / 2,
     fighters,
     projectiles: [],
     callouts: [],
@@ -184,6 +194,12 @@ export function resetForNextRound(state: MatchState): void {
   state.fighters = nextFighters;
   state.projectiles = [];
   state.callouts = [];
+  state.items = [];
+  state.itemSpawnTimer = 8.5;
+  state.hazard = null;
+  state.hazardCooldown = 12.5;
+  state.crowdExcitement = 0.2;
+  state.lastHitZoomTimer = 0;
   state.roundTimer = ROUND_DURATION;
   state.phase = 'countdown';
   state.phaseTimer = 1.15;
@@ -349,6 +365,9 @@ function applyDamage(
 
     state.hitstopTimer = Math.max(state.hitstopTimer, heavy ? 0.04 : 0.02);
     state.shakeTrauma = clamp(state.shakeTrauma + (heavy ? 0.52 : 0.22), 0, 1);
+    if (heavy || attacker.comboCount >= 3) {
+      state.crowdExcitement = Math.min(1, (state.crowdExcitement ?? 0) + (heavy ? 0.45 : 0.25));
+    }
 
     emitEvent(
       state,
@@ -392,6 +411,9 @@ function triggerKO(state: MatchState, winnerSlot: number, loser: FighterState): 
 
   emitEvent(state, 'ko', loser.x, loser.y - 80, loser.slot, '#EF4444', 1.6);
   addCallout(state, loser.x, loser.y - 165, 'K.O.!', '#EF4444', 1.4, 1.35);
+  state.crowdExcitement = 1;
+  state.lastHitZoomTimer = 0.9;
+  state.lastHitFocusX = loser.x;
 
   const loserTeam = loser.team ?? teamOf(loser.slot);
   const loserTeamStillAlive = state.fighters.some(
@@ -1761,9 +1783,36 @@ function resolveFighterPushApart(f0: FighterState, f1: FighterState): void {
 }
 
 function stepProjectiles(state: MatchState, dt: number): void {
+  // Opposing projectile Clash! Mid-air collision sparks, shockwave, and hype callout!
+  const clashedIds = new Set<number>();
+  for (let i = 0; i < state.projectiles.length; i++) {
+    const a = state.projectiles[i];
+    if (clashedIds.has(a.id) || a.isTrap || a.ttl <= 0) continue;
+    const teamA = a.ownerTeam ?? teamOf(a.ownerSlot);
+    for (let j = i + 1; j < state.projectiles.length; j++) {
+      const b = state.projectiles[j];
+      if (clashedIds.has(b.id) || b.isTrap || b.ttl <= 0) continue;
+      const teamB = b.ownerTeam ?? teamOf(b.ownerSlot);
+      if (teamA === teamB) continue;
+      const hitR = (a.radius + b.radius) * 0.92;
+      if (Math.hypot(a.x - b.x, a.y - b.y) <= hitR) {
+        if (!a.piercing) clashedIds.add(a.id);
+        if (!b.piercing) clashedIds.add(b.id);
+        const mx = (a.x + b.x) * 0.5;
+        const my = (a.y + b.y) * 0.5;
+        emitEvent(state, 'clash', mx, my, a.ownerSlot, '#38BDF8', 1.35);
+        addCallout(state, mx, my - 40, 'ĐỌ CHIÊU!', '#FDE047', 0.95, 1.25);
+        state.hitstopTimer = Math.max(state.hitstopTimer, 0.05);
+        state.shakeTrauma = clamp(state.shakeTrauma + 0.36, 0, 1);
+        state.crowdExcitement = Math.min(1, (state.crowdExcitement ?? 0) + 0.55);
+      }
+    }
+  }
+
   const remaining: ProjectileState[] = [];
 
   for (const p of state.projectiles) {
+    if (clashedIds.has(p.id)) continue;
     p.ttl -= dt;
     if (p.gravity) {
       p.vy += p.gravity * dt;
@@ -1916,6 +1965,170 @@ function stepProjectiles(state: MatchState, dt: number): void {
   state.projectiles = remaining;
 }
 
+const ITEM_KINDS: ItemKind[] = ['milk_tea', 'jackpot_ticket', 'battery', 'helmet'];
+
+function stepItems(state: MatchState, dt: number): void {
+  const items = state.items ?? [];
+  state.items = items;
+  state.itemSpawnTimer = (state.itemSpawnTimer ?? 10) - dt;
+  if (state.itemSpawnTimer <= 0 && items.length < 2) {
+    state.itemSpawnTimer = 10 + Math.random() * 4;
+    const kind = ITEM_KINDS[Math.floor(Math.random() * ITEM_KINDS.length)];
+    const x = ARENA_LEFT + 160 + Math.random() * (ARENA_RIGHT - ARENA_LEFT - 320);
+    items.push({ id: state.nextEntityId++, kind, x, y: 120, vy: 60, ttl: 14 });
+  }
+
+  const kept: ArenaItem[] = [];
+  for (const item of items) {
+    item.ttl -= dt;
+    if (item.ttl <= 0) continue;
+    const prevY = item.y;
+    item.vy += GRAVITY * 0.45 * dt;
+    item.y += item.vy * dt;
+    for (const plat of ARENA_PLATFORMS) {
+      if (item.vy >= 0 && item.x >= plat.x && item.x <= plat.x + plat.w && prevY <= plat.y && item.y >= plat.y) {
+        item.y = plat.y;
+        item.vy = 0;
+        break;
+      }
+    }
+    if (item.y >= GROUND_Y) {
+      item.y = GROUND_Y;
+      item.vy = 0;
+    }
+
+    let picked = false;
+    for (const f of state.fighters) {
+      if (f.action === 'ko') continue;
+      if (Math.hypot(f.x - item.x, f.y - 46 - (item.y - 22)) <= 56) {
+        picked = true;
+        if (item.kind === 'milk_tea') {
+          const heal = Math.round(f.maxHp * 0.22);
+          f.hp = Math.min(f.maxHp, f.hp + heal);
+          emitEvent(state, 'heal', f.x, f.y - 70, f.slot, '#22C55E', 1.2);
+          addCallout(state, f.x, f.y - 165, `TRÀ SỮA +${heal}!`, '#4ADE80', 1.0, 1.15);
+        } else if (item.kind === 'jackpot_ticket') {
+          f.energy = f.maxEnergy;
+          emitEvent(state, 'item_pickup', f.x, f.y - 70, f.slot, '#FDE047', 1.3);
+          addCallout(state, f.x, f.y - 165, 'TRÚNG SỐ! FULL NỘ!', '#FDE047', 1.1, 1.2);
+        } else if (item.kind === 'battery') {
+          f.speedBuffTimer = Math.max(f.speedBuffTimer, 6);
+          f.armorTimer = Math.max(f.armorTimer, 2);
+          emitEvent(state, 'item_pickup', f.x, f.y - 70, f.slot, '#38BDF8', 1.2);
+          addCallout(state, f.x, f.y - 165, 'PIN BOSCH +TỐC!', '#38BDF8', 1.0, 1.15);
+        } else {
+          f.armorTimer = Math.max(f.armorTimer, 6);
+          emitEvent(state, 'item_pickup', f.x, f.y - 70, f.slot, '#F59E0B', 1.2);
+          addCallout(state, f.x, f.y - 165, 'MŨ BẢO HIỂM +GIÁP!', '#FBBF24', 1.0, 1.15);
+        }
+        state.crowdExcitement = Math.min(1, (state.crowdExcitement ?? 0) + 0.3);
+        break;
+      }
+    }
+    if (!picked) kept.push(item);
+  }
+  state.items = kept;
+}
+
+function stepHazard(state: MatchState, dt: number): void {
+  const hz = state.hazard ?? null;
+  if (!hz) {
+    state.hazardCooldown = (state.hazardCooldown ?? 13) - dt;
+    if (state.hazardCooldown <= 0) {
+      state.hazardCooldown = 14 + Math.random() * 5;
+      const theme = state.stageTheme ?? 'sunset';
+      const living = state.fighters.filter((f) => f.action !== 'ko');
+      if (theme === 'neon') {
+        const target = living[Math.floor(Math.random() * living.length)] ?? state.fighters[0];
+        const next: StageHazard = {
+          id: state.nextEntityId++,
+          kind: 'neon_lightning',
+          x: clamp(target.x + (Math.random() - 0.5) * 80, ARENA_LEFT + 90, ARENA_RIGHT - 90),
+          y: GROUND_Y,
+          vx: 0,
+          warnTimer: 1.25,
+          active: false,
+          ttl: 0.45,
+          hitSlots: [],
+        };
+        state.hazard = next;
+        emitEvent(state, 'hazard_warn', next.x, GROUND_Y - 60, undefined, '#F43F5E', 1);
+      } else {
+        const fromLeft = Math.random() < 0.5;
+        const speed = theme === 'pasture' ? 680 : 610;
+        const next: StageHazard = {
+          id: state.nextEntityId++,
+          kind: theme === 'pasture' ? 'cow_stampede' : 'sunset_tire',
+          x: fromLeft ? ARENA_LEFT - 120 : ARENA_RIGHT + 120,
+          y: GROUND_Y,
+          vx: fromLeft ? speed : -speed,
+          warnTimer: 1.15,
+          active: false,
+          ttl: 3.1,
+          hitSlots: [],
+        };
+        state.hazard = next;
+        emitEvent(state, 'hazard_warn', fromLeft ? ARENA_LEFT + 90 : ARENA_RIGHT - 90, GROUND_Y - 80, undefined, '#F59E0B', 1);
+      }
+    }
+    return;
+  }
+
+  if (!hz.active) {
+    hz.warnTimer -= dt;
+    if (hz.warnTimer <= 0) {
+      hz.active = true;
+      state.shakeTrauma = clamp(state.shakeTrauma + 0.28, 0, 1);
+      if (hz.kind === 'neon_lightning') {
+        emitEvent(state, 'skill_bomb', hz.x, GROUND_Y - 90, undefined, '#38BDF8', 1.3);
+      } else if (hz.kind === 'cow_stampede') {
+        emitEvent(state, 'skill_cow', clamp(hz.x, ARENA_LEFT, ARENA_RIGHT), GROUND_Y - 60, undefined, '#FDE047', 1.1);
+      } else {
+        emitEvent(state, 'skill_tire', clamp(hz.x, ARENA_LEFT, ARENA_RIGHT), GROUND_Y - 60, undefined, '#FB923C', 1.1);
+      }
+    }
+    return;
+  }
+
+  hz.ttl -= dt;
+  hz.x += hz.vx * dt;
+  for (const f of state.fighters) {
+    if (f.action === 'ko' || f.invulnTimer > 0 || hz.hitSlots.includes(f.slot)) continue;
+    const hit =
+      hz.kind === 'neon_lightning'
+        ? Math.abs(f.x - hz.x) < 58
+        : Math.abs(f.x - hz.x) < 62 && f.y > GROUND_Y - 78;
+    if (hit) {
+      hz.hitSlots.push(f.slot);
+      // Fair non-lethal environmental hazard (leaves >= 1 HP)
+      if (f.armorTimer <= 0 && f.action !== 'block') {
+        f.hp = Math.max(1, f.hp - 10);
+        f.vx = hz.vx !== 0 ? Math.sign(hz.vx) * 340 : (f.x >= hz.x ? 1 : -1) * 260;
+        f.vy = -340;
+        f.grounded = false;
+        f.hitFlashTimer = 0.2;
+        addCallout(
+          state,
+          f.x,
+          f.y - 160,
+          hz.kind === 'cow_stampede' ? 'BÒ HÚC!' : hz.kind === 'neon_lightning' ? 'SÉT ĐÁNH!' : 'LỐP CÁN!',
+          '#FB923C',
+          0.95,
+          1.15
+        );
+        emitEvent(state, 'hit_heavy', f.x, f.y - 70, f.slot, '#FB923C', 1.1);
+      } else {
+        emitEvent(state, 'block', f.x, f.y - 70, f.slot, '#38BDF8', 0.9);
+      }
+      state.shakeTrauma = clamp(state.shakeTrauma + 0.35, 0, 1);
+      state.crowdExcitement = Math.min(1, (state.crowdExcitement ?? 0) + 0.4);
+    }
+  }
+  if (hz.ttl <= 0 || hz.x < ARENA_LEFT - 260 || hz.x > ARENA_RIGHT + 260) {
+    state.hazard = null;
+  }
+}
+
 export function stepMatch(
   state: MatchState,
   inputs: InputState[],
@@ -1928,6 +2141,8 @@ export function stepMatch(
   // Real-time visual timers tick even during hitstop
   state.shakeTrauma = Math.max(0, state.shakeTrauma - dt * 2.2);
   state.ultFlashTimer = Math.max(0, state.ultFlashTimer - dt);
+  state.crowdExcitement = Math.max(0, (state.crowdExcitement ?? 0) - dt * 0.42);
+  state.lastHitZoomTimer = Math.max(0, (state.lastHitZoomTimer ?? 0) - dt);
 
   for (const f of state.fighters) {
     f.hitFlashTimer = Math.max(0, f.hitFlashTimer - dt);
@@ -1986,6 +2201,8 @@ export function stepMatch(
       }
     }
     stepProjectiles(state, dt);
+    stepItems(state, dt);
+    stepHazard(state, dt);
 
     // Timeout resolution by team HP percentage
     if (state.roundTimer <= 0 && state.phase === 'fighting') {

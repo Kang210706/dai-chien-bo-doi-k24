@@ -1,4 +1,4 @@
-import { ARENA_PLATFORMS, ARENA_WIDTH, BOUNCE_PADS, GROUND_Y } from './engine.ts';
+import { ARENA_LEFT, ARENA_PLATFORMS, ARENA_RIGHT, ARENA_WIDTH, BOUNCE_PADS, GROUND_Y } from './engine.ts';
 import type { ParticlePool } from './particles.ts';
 import { getFighterSpec } from './roster.ts';
 import type { FighterId, FighterState, MatchState, ProjectileState, StageTheme } from './types.ts';
@@ -292,7 +292,7 @@ function drawStageBackdrop(
   }
 }
 
-function drawArenaFloor(ctx: CanvasRenderingContext2D, timeSec: number): void {
+function drawArenaFloor(ctx: CanvasRenderingContext2D, timeSec: number, excitement = 0): void {
   // Festive overhead pennant flags swaying in the breeze!
   ctx.save();
   ctx.strokeStyle = '#F8FAFC';
@@ -317,13 +317,16 @@ function drawArenaFloor(ctx: CanvasRenderingContext2D, timeSec: number): void {
   }
   ctx.restore();
 
-  // Animated cheering crowd silhouettes along the arena fence!
+  // Animated cheering crowd silhouettes reacting dynamically to combos, parries, clashes & KO!
   ctx.save();
-  ctx.fillStyle = '#090D16';
-  // Crowd spans full wider arena!
+  const hype = Math.max(0, Math.min(1, excitement));
+  const hopMult = 9 + hype * 18;
+  const hopSpeed = 4.5 + hype * 7.5;
+  const signTexts = ['K24!', 'ĐỈNH!', 'OHH!', 'QUÁ ĐÃ!'];
   for (let i = 0; i < 34; i++) {
     const cx = 65 + i * 48;
-    const hop = Math.abs(Math.sin(timeSec * (4.5 + (i % 3)) + i)) * 9;
+    const hop = Math.abs(Math.sin(timeSec * (hopSpeed + (i % 3)) + i)) * hopMult;
+    ctx.fillStyle = hype > 0.55 && i % 4 === 0 ? '#1E293B' : '#090D16';
     // Crowd head + shoulders
     ctx.beginPath();
     ctx.arc(cx, GROUND_Y - 26 - hop, 11, 0, Math.PI * 2);
@@ -331,6 +334,18 @@ function drawArenaFloor(ctx: CanvasRenderingContext2D, timeSec: number): void {
     ctx.beginPath();
     ctx.ellipse(cx, GROUND_Y - 6 - hop * 0.6, 16, 16, 0, Math.PI, Math.PI * 2);
     ctx.fill();
+    // Raised arms & colorful cheering signs during big moments!
+    if (hype > 0.32 && i % 5 === 1) {
+      const signY = GROUND_Y - 62 - hop;
+      ctx.fillStyle = i % 2 === 0 ? '#FDE047' : '#38BDF8';
+      drawRoundedRect(ctx, cx - 18, signY - 12, 36, 18, 4);
+      ctx.fill();
+      ctx.fillStyle = '#071117';
+      ctx.font = '900 10px "Barlow Condensed", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(signTexts[i % signTexts.length], cx, signY - 3);
+    }
   }
   ctx.restore();
 
@@ -2075,16 +2090,25 @@ export function renderMatchFrame(
   const halfViewWorld = (width / targetScale) * 0.5;
   const minCam = Math.min(midX, Math.max(0, halfViewWorld - 40));
   const maxCam = Math.max(midX, Math.min(ARENA_WIDTH, ARENA_WIDTH - halfViewWorld + 40));
-  const targetCamX = Math.max(minCam, Math.min(maxCam, midX)) + (renderOpts?.cameraBiasX ?? 0);
+  let targetCamX = Math.max(minCam, Math.min(maxCam, midX)) + (renderOpts?.cameraBiasX ?? 0);
+  let zoomAdjustedScale = targetScale;
+
+  // Dramatic Last-Hit / K.O. camera zoom punch!
+  if ((state.lastHitZoomTimer ?? 0) > 0) {
+    const zP = Math.min(1, (state.lastHitZoomTimer ?? 0) / 0.9);
+    const focusX = state.lastHitFocusX ?? midX;
+    targetCamX = targetCamX + (focusX - targetCamX) * 0.65 * zP;
+    zoomAdjustedScale = targetScale * (1 + 0.34 * zP);
+  }
 
   // Smooth exponential camera damping (eliminates micro-jitter during movement!)
   if (smoothCamX === null || smoothCamScale === null || Math.abs(targetCamX - smoothCamX) > 420) {
     smoothCamX = targetCamX;
-    smoothCamScale = targetScale;
+    smoothCamScale = zoomAdjustedScale;
   } else {
     const camLerp = 1 - Math.exp(-12 * frameDt);
     smoothCamX += (targetCamX - smoothCamX) * camLerp;
-    smoothCamScale += (targetScale - smoothCamScale) * camLerp;
+    smoothCamScale += (zoomAdjustedScale - smoothCamScale) * camLerp;
   }
   const camWorldX = smoothCamX;
   const worldScale = smoothCamScale;
@@ -2112,7 +2136,171 @@ export function renderMatchFrame(
   ctx.translate(screenCenterX - camWorldX * worldScale, screenGroundY - GROUND_Y * worldScale);
   ctx.scale(worldScale, worldScale);
 
-  drawArenaFloor(ctx, timeSec);
+  drawArenaFloor(ctx, timeSec, state.crowdExcitement ?? 0);
+
+  // Render Chaos Items (Trà Sữa / Vé Số / Pin Bosch / Mũ Bảo Hiểm)
+  if (state.items && state.items.length > 0) {
+    for (const item of state.items) {
+      const bob = Math.sin(timeSec * 6 + item.id) * 5;
+      const iy = item.y - 24 + bob;
+      ctx.save();
+      ctx.translate(item.x, iy);
+      const glowColor =
+        item.kind === 'milk_tea' ? '#4ADE80' : item.kind === 'jackpot_ticket' ? '#FDE047' : item.kind === 'battery' ? '#38BDF8' : '#F59E0B';
+      ctx.fillStyle = `${glowColor}33`;
+      ctx.beginPath();
+      ctx.arc(0, 0, 26 + Math.sin(timeSec * 8) * 3, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = glowColor;
+      ctx.lineWidth = 2.5;
+      ctx.stroke();
+
+      if (item.kind === 'milk_tea') {
+        // Boba tea cup with straw & pearls
+        ctx.fillStyle = '#FDE68A';
+        ctx.strokeStyle = '#78350F';
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.moveTo(-10, -10);
+        ctx.lineTo(10, -10);
+        ctx.lineTo(8, 12);
+        ctx.lineTo(-8, 12);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.strokeStyle = '#16A34A';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(2, -10);
+        ctx.lineTo(6, -19);
+        ctx.stroke();
+        ctx.fillStyle = '#451A03';
+        for (const px of [-4, 0, 4]) {
+          ctx.beginPath();
+          ctx.arc(px, 8, 2.2, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      } else if (item.kind === 'jackpot_ticket') {
+        ctx.rotate(Math.sin(timeSec * 5) * 0.14);
+        ctx.fillStyle = '#FDE047';
+        ctx.strokeStyle = '#B91C1C';
+        ctx.lineWidth = 2.4;
+        ctx.fillRect(-15, -9, 30, 18);
+        ctx.strokeRect(-15, -9, 30, 18);
+        ctx.fillStyle = '#B91C1C';
+        ctx.font = '900 9px "Barlow Condensed", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('ĐỘC ĐẮC', 0, 0);
+      } else if (item.kind === 'battery') {
+        ctx.fillStyle = '#0F172A';
+        ctx.strokeStyle = '#38BDF8';
+        ctx.lineWidth = 2.2;
+        ctx.fillRect(-10, -12, 20, 24);
+        ctx.strokeRect(-10, -12, 20, 24);
+        ctx.fillStyle = '#38BDF8';
+        ctx.fillRect(-4, -16, 8, 4);
+        ctx.fillStyle = '#FDE047';
+        ctx.fillText('⚡', 0, 1);
+      } else {
+        // Yellow Bosch safety helmet
+        ctx.fillStyle = '#FACC15';
+        ctx.strokeStyle = '#78350F';
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.arc(0, 2, 13, Math.PI, Math.PI * 2);
+        ctx.lineTo(17, 6);
+        ctx.lineTo(-15, 6);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+  }
+
+  // Render Stage Environmental Hazard (Bò chạy / Sét Neon / Lốp Hoàng Hôn)
+  const hz = state.hazard;
+  if (hz) {
+    ctx.save();
+    if (!hz.active) {
+      const blink = Math.sin(timeSec * 24) > 0;
+      if (hz.kind === 'neon_lightning') {
+        ctx.strokeStyle = blink ? '#F43F5E' : '#FDE047';
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.ellipse(hz.x, GROUND_Y, 54, 15, 0, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.fillStyle = 'rgba(244, 63, 94, 0.24)';
+        ctx.fill();
+        ctx.fillStyle = '#FFFFFF';
+        ctx.font = '900 22px "Barlow Condensed", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('⚠ SÉT!', hz.x, GROUND_Y - 28);
+      } else {
+        const edgeX = hz.vx > 0 ? ARENA_LEFT + 70 : ARENA_RIGHT - 70;
+        ctx.fillStyle = blink ? '#F59E0B' : '#EF4444';
+        ctx.font = '900 26px "Barlow Condensed", sans-serif';
+        ctx.textAlign = 'center';
+        const arrow = hz.vx > 0 ? '>>>' : '<<<';
+        ctx.fillText(hz.kind === 'cow_stampede' ? `⚠ BÒ HÚC ${arrow}` : `⚠ LỐP LĂN ${arrow}`, edgeX, GROUND_Y - 88);
+      }
+    } else if (hz.kind === 'neon_lightning') {
+      ctx.strokeStyle = '#38BDF8';
+      ctx.lineWidth = 18;
+      ctx.beginPath();
+      ctx.moveTo(hz.x, GROUND_Y - 520);
+      ctx.lineTo(hz.x - 18, GROUND_Y - 340);
+      ctx.lineTo(hz.x + 18, GROUND_Y - 210);
+      ctx.lineTo(hz.x - 10, GROUND_Y - 90);
+      ctx.lineTo(hz.x + 8, GROUND_Y);
+      ctx.stroke();
+      ctx.strokeStyle = '#FFFFFF';
+      ctx.lineWidth = 6;
+      ctx.stroke();
+    } else if (hz.kind === 'cow_stampede') {
+      ctx.translate(hz.x, GROUND_Y - 34);
+      ctx.scale(hz.vx >= 0 ? 1 : -1, 1);
+      ctx.fillStyle = '#F8FAFC';
+      ctx.strokeStyle = '#0F172A';
+      ctx.lineWidth = 3.5;
+      drawRoundedRect(ctx, -40, -24, 72, 42, 12);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#0F172A';
+      ctx.beginPath();
+      ctx.ellipse(-10, -8, 12, 9, 0.3, 0, Math.PI * 2);
+      ctx.ellipse(16, 4, 10, 7, -0.2, 0, Math.PI * 2);
+      ctx.fill();
+      // Cow head + horns
+      ctx.fillStyle = '#F8FAFC';
+      ctx.beginPath();
+      ctx.arc(38, -14, 18, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#FDE047';
+      ctx.beginPath();
+      ctx.moveTo(30, -29);
+      ctx.lineTo(24, -44);
+      ctx.lineTo(36, -30);
+      ctx.fill();
+    } else {
+      ctx.translate(hz.x, GROUND_Y - 46);
+      ctx.rotate(timeSec * (hz.vx >= 0 ? 14 : -14));
+      ctx.fillStyle = '#18181B';
+      ctx.strokeStyle = '#F59E0B';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.arc(0, 0, 44, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#CBD5E1';
+      ctx.beginPath();
+      ctx.arc(0, 0, 20, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
 
   // Ground Team Ring + HIGH-VISIBILITY Golden Hero Beacon for Local Controlled Fighter!
   const localSlot = renderOpts?.localSlot ?? null;
@@ -3013,104 +3201,178 @@ export function renderEntranceTransition(
   ctx.closePath();
   ctx.fill();
 
-  // Signature prop/effect motion unique to each fighter!
+  // Signature prop/effect motion unique to ALL 10 fighters!
   ctx.save();
-  ctx.translate(width * 0.5, height * 0.52);
+  ctx.translate(width * 0.5, height * 0.5);
   if (fighterId === 'chi_nho') {
+    // Gleaming giant scissor X-slash + spark burst!
     ctx.strokeStyle = '#FFFFFF';
-    ctx.lineWidth = 10;
+    ctx.lineWidth = 14;
     ctx.beginPath();
-    ctx.moveTo(-width * 0.5, -height * 0.3 * ease);
-    ctx.lineTo(width * 0.5, height * 0.3 * ease);
-    ctx.moveTo(-width * 0.5, height * 0.3 * ease);
-    ctx.lineTo(width * 0.5, -height * 0.3 * ease);
+    ctx.moveTo(-width * 0.52, -height * 0.34 * ease);
+    ctx.lineTo(width * 0.52, height * 0.34 * ease);
+    ctx.moveTo(-width * 0.52, height * 0.34 * ease);
+    ctx.lineTo(width * 0.52, -height * 0.34 * ease);
+    ctx.stroke();
+    ctx.strokeStyle = '#F43F5E';
+    ctx.lineWidth = 6;
     ctx.stroke();
   } else if (fighterId === 'thu_nginh') {
-    ctx.fillStyle = 'rgba(163, 230, 53, 0.55)';
+    // Billowing lime fart cloud + wobbling mini tire gag!
+    ctx.fillStyle = 'rgba(163, 230, 53, 0.58)';
     for (let i = -2; i <= 2; i++) {
       ctx.beginPath();
-      ctx.arc(i * 95 * ease, Math.sin(timeSec * 8 + i) * 28, 72 + Math.abs(i) * 14, 0, Math.PI * 2);
+      ctx.arc(i * 92 * ease, Math.sin(timeSec * 8 + i) * 28, 68 + Math.abs(i) * 14, 0, Math.PI * 2);
       ctx.fill();
     }
-  } else if (fighterId === 'than_lan') {
-    ctx.fillStyle = 'rgba(253, 224, 71, 0.5)';
+    ctx.strokeStyle = '#18181B';
+    ctx.lineWidth = 14;
     ctx.beginPath();
-    ctx.arc(0, 0, 80 + ease * 260, 0, Math.PI * 2);
+    ctx.arc(width * 0.25 * ease, 20, 42, 0, Math.PI * 2);
+    ctx.stroke();
+  } else if (fighterId === 'than_lan') {
+    // Comic starburst explosion rings!
+    ctx.fillStyle = 'rgba(253, 224, 71, 0.48)';
+    ctx.beginPath();
+    for (let i = 0; i < 14; i++) {
+      const a = (i * Math.PI * 2) / 14 + timeSec * 1.4;
+      const r = (i % 2 === 0 ? 290 : 140) * ease;
+      const px = Math.cos(a) * r;
+      const py = Math.sin(a) * r;
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
     ctx.fill();
   } else if (fighterId === 'o_chan') {
+    // Idol spotlight rays + floating pink hearts!
     ctx.fillStyle = '#FBCFE8';
-    ctx.font = '900 42px sans-serif';
+    ctx.font = '900 44px sans-serif';
     ctx.textAlign = 'center';
     for (let i = -2; i <= 2; i++) {
-      ctx.fillText('♥', i * 110 * ease, Math.cos(timeSec * 7 + i) * 48);
+      ctx.fillText('♥', i * 100 * ease, Math.cos(timeSec * 7 + i) * 52);
     }
   } else if (fighterId === 'lay') {
+    // Concentric rotating zen-disco mandala rings!
     ctx.strokeStyle = '#2DD4BF';
     ctx.lineWidth = 6;
-    for (let r = 1; r <= 3; r++) {
+    for (let r = 1; r <= 4; r++) {
       ctx.beginPath();
-      ctx.arc(0, 0, r * 70 * ease, 0, Math.PI * 2);
+      ctx.arc(0, 0, r * 62 * ease, timeSec * 2 + r, timeSec * 2 + r + Math.PI * 1.4);
       ctx.stroke();
     }
   } else if (fighterId === 'chanh_tho') {
+    // Supersonic wind tunnel lines!
     ctx.strokeStyle = '#FFFFFF';
     ctx.lineWidth = 5;
-    for (let i = -3; i <= 3; i++) {
+    for (let i = -4; i <= 4; i++) {
       ctx.beginPath();
-      ctx.moveTo(-width * 0.5, i * 36);
-      ctx.lineTo(-width * 0.5 + width * 1.1 * ease, i * 36);
+      ctx.moveTo(-width * 0.5, i * 32);
+      ctx.lineTo(-width * 0.5 + width * 1.15 * ease, i * 32);
       ctx.stroke();
     }
   } else if (fighterId === 'bo_khang') {
-    // Golden lottery tickets sweeping diagonally
+    // Spinning golden jackpot lottery tickets + cow horn silhouette!
     ctx.fillStyle = '#FDE047';
-    for (let i = -2; i <= 2; i++) {
+    for (let i = -3; i <= 3; i++) {
       ctx.save();
-      ctx.translate(i * 115 * (ease - 0.1), Math.sin(timeSec * 10 + i) * 40);
-      ctx.rotate(timeSec * 6 + i);
+      ctx.translate(i * 95 * (ease - 0.08), Math.sin(timeSec * 10 + i) * 44);
+      ctx.rotate(timeSec * 7 + i);
       ctx.fillRect(-20, -10, 40, 20);
+      ctx.strokeStyle = '#B91C1C';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(-20, -10, 40, 20);
       ctx.restore();
     }
-  } else if (fighterId === 'bu_ngao') {
-    ctx.strokeStyle = '#0F172A';
-    ctx.lineWidth = 20;
+  } else if (fighterId === 'james_jesp') {
+    // Flying Quảng Nam speech badges + KPI folder sheets!
+    const words = ['MÔ!', 'TÊ!', 'RĂNG!', 'RỨA!', 'KPI?'];
+    ctx.font = '900 italic 34px "Barlow Condensed", sans-serif';
+    ctx.textAlign = 'center';
+    for (let i = 0; i < words.length; i++) {
+      const wx = (i - 2) * 105 * ease;
+      const wy = Math.sin(timeSec * 6 + i * 1.3) * 48 - 18;
+      ctx.fillStyle = '#071117';
+      ctx.strokeStyle = '#38BDF8';
+      ctx.lineWidth = 3;
+      drawRoundedRect(ctx, wx - 38, wy - 20, 76, 36, 8);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#FDE047';
+      ctx.fillText(words[i], wx, wy + 5);
+    }
+  } else if (fighterId === 'dat_mit') {
+    // Golden grandpa cane shockwave + bouncing milk bottles!
+    ctx.strokeStyle = '#FDE047';
+    ctx.lineWidth = 8;
     ctx.beginPath();
-    ctx.arc((progress - 0.5) * width * 1.1, 0, 72, 0, Math.PI * 2);
+    ctx.arc(0, 40, 120 * ease, Math.PI, Math.PI * 2);
     ctx.stroke();
+    ctx.fillStyle = '#FFFFFF';
+    for (let i = -2; i <= 2; i++) {
+      if (i === 0) continue;
+      ctx.fillRect(i * 95 * ease - 8, Math.sin(timeSec * 9 + i) * 30 - 16, 16, 30);
+    }
+  } else if (fighterId === 'bu_ngao') {
+    // Monster spinning tire slamming sparks!
+    ctx.save();
+    ctx.translate((progress - 0.5) * width * 1.1, 0);
+    ctx.rotate(timeSec * 14);
+    ctx.strokeStyle = '#0F172A';
+    ctx.lineWidth = 22;
+    ctx.beginPath();
+    ctx.arc(0, 0, 76, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.strokeStyle = '#F59E0B';
+    ctx.lineWidth = 4;
+    ctx.setLineDash([16, 16]);
+    ctx.stroke();
+    ctx.restore();
   }
   ctx.restore();
 
-  // Animated Fighter zooming in performing their signature action!
-  const fX = width * (0.18 + ease * 0.32) - (progress > 0.65 ? (progress - 0.65) * 200 : 0);
-  const fScale = Math.min(2.1, Math.max(1.25, height / 340));
+  // Animated Fighter zooming in performing their UNIQUE signature pose & angle!
+  const isPortrait = height > width * 1.05;
+  const fX = width * (0.2 + ease * 0.3) - (progress > 0.65 ? (progress - 0.65) * 200 : 0);
+  const fY = height * (isPortrait ? 0.65 : 0.72);
+  const fScale = isPortrait ? Math.min(1.65, width / 250) : Math.min(2.1, Math.max(1.25, height / 340));
+  const poseTilt =
+    fighterId === 'chanh_tho' ? 0.16 :
+    fighterId === 'thu_nginh' ? 0.12 :
+    fighterId === 'chi_nho' ? -0.06 :
+    fighterId === 'lay' ? Math.sin(timeSec * 5) * 0.08 :
+    0;
   ctx.save();
-  ctx.translate(fX, height * 0.72);
+  ctx.translate(fX, fY);
+  ctx.rotate(poseTilt);
   ctx.scale(fScale, fScale);
   drawFighterBody(ctx, fighterId, {
-    facing: 1,
-    action: fighterId === 'chanh_tho' ? 'dash' : fighterId === 'lay' ? 'skill2' : 'skill1',
+    facing: fighterId === 'thu_nginh' ? -1 : 1,
+    action:
+      fighterId === 'chanh_tho' ? 'dash' :
+      fighterId === 'lay' ? 'skill2' :
+      fighterId === 'o_chan' || fighterId === 'james_jesp' ? 'victory' :
+      fighterId === 'than_lan' ? 'ult' :
+      'skill1',
     specialForm:
-      fighterId === 'bu_ngao'
-        ? 'tire'
-        : fighterId === 'dat_mit'
-          ? 'grandpa'
-          : fighterId === 'lay'
-            ? 'yoga'
-            : fighterId === 'chi_nho'
-              ? 'flex'
-              : 'none',
+      fighterId === 'bu_ngao' ? 'tire' :
+      fighterId === 'dat_mit' ? 'grandpa' :
+      fighterId === 'lay' ? 'yoga' :
+      fighterId === 'chi_nho' ? 'flex' :
+      'none',
     walkCycle: timeSec * 10,
     timeSec,
     hitFlash: false,
-    armor: false,
+    armor: fighterId === 'chi_nho' || fighterId === 'than_lan',
     reflect: fighterId === 'lay',
-    speedBuff: fighterId === 'chanh_tho',
+    speedBuff: fighterId === 'chanh_tho' || fighterId === 'bo_khang',
     confuse: false,
     hypnotized: false,
     slow: false,
     squashX: 1 + (1 - ease) * 0.25,
     squashY: 1 - (1 - ease) * 0.14,
     actionProgress: 0.45,
+    comboStep: fighterId === 'chi_nho' ? 2 : 1,
   });
   ctx.restore();
 

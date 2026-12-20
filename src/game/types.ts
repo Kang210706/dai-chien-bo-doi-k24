@@ -206,6 +206,31 @@ export interface ComicCallout {
   scale: number;
 }
 
+export type ItemKind = 'milk_tea' | 'jackpot_ticket' | 'battery' | 'helmet';
+
+export interface ArenaItem {
+  id: number;
+  kind: ItemKind;
+  x: number;
+  y: number;
+  vy: number;
+  ttl: number;
+}
+
+export type StageHazardKind = 'cow_stampede' | 'neon_lightning' | 'sunset_tire';
+
+export interface StageHazard {
+  id: number;
+  kind: StageHazardKind;
+  x: number;
+  y: number;
+  vx: number;
+  warnTimer: number;
+  active: boolean;
+  ttl: number;
+  hitSlots: number[];
+}
+
 export type MatchEventType =
   | 'hit_light'
   | 'hit_heavy'
@@ -215,6 +240,10 @@ export type MatchEventType =
   | 'ko'
   | 'round_start'
   | 'victory'
+  | 'defeat'
+  | 'clash'
+  | 'item_pickup'
+  | 'hazard_warn'
   | 'skill_scissor'
   | 'skill_fart'
   | 'skill_sprint'
@@ -270,6 +299,13 @@ export interface MatchState {
   hpMultiplier?: number;
   teamSize?: 1 | 2;
   stageTheme?: StageTheme;
+  items?: ArenaItem[];
+  itemSpawnTimer?: number;
+  hazard?: StageHazard | null;
+  hazardCooldown?: number;
+  crowdExcitement?: number;
+  lastHitZoomTimer?: number;
+  lastHitFocusX?: number;
   fighters: FighterState[];
   projectiles: ProjectileState[];
   callouts: ComicCallout[];

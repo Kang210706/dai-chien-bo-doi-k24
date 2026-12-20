@@ -221,6 +221,24 @@ export class ParticlePool {
         }
         break;
       }
+      case 'clash': {
+        this.spawn(ev.x, ev.y, 0, 0, 74, '#38BDF8', 0.28, 0, 'ring');
+        this.spawn(ev.x, ev.y, 0, 0, 54, '#FFFFFF', 0.18, 0, 'slash');
+        for (let i = 0; i < 18; i++) {
+          const a = (Math.PI * 2 * i) / 18 + Math.random() * 0.2;
+          const sp = 180 + Math.random() * 260;
+          this.spawn(ev.x, ev.y, Math.cos(a) * sp, Math.sin(a) * sp, 6, i % 3 === 0 ? '#FFFFFF' : i % 2 === 0 ? '#FDE047' : '#38BDF8', 0.36, 140, i % 2 === 0 ? 'star' : 'spark');
+        }
+        break;
+      }
+      case 'item_pickup': {
+        this.spawn(ev.x, ev.y, 0, 0, 52, baseColor, 0.32, 0, 'ring');
+        for (let i = 0; i < 14; i++) {
+          const a = (Math.PI * 2 * i) / 14;
+          this.spawn(ev.x, ev.y, Math.cos(a) * 140, Math.sin(a) * 140 - 90, 6.5, i % 2 === 0 ? '#FDE047' : baseColor, 0.45, -60, 'star');
+        }
+        break;
+      }
       case 'heal':
       case 'reflect':
       case 'ult_cast': {

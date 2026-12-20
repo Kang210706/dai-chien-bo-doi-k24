@@ -288,6 +288,13 @@ export default function App() {
         });
       }
 
+      if (iWonForStats === false) {
+        soundEngine.playSoundType('defeat');
+      } else if (iWonForStats === true) {
+        soundEngine.playSoundType('victory');
+      }
+      soundEngine.setBgmIntensity(false);
+
       setEndSummary({
         winnerText: headline,
         subText: sub,
@@ -774,6 +781,8 @@ export default function App() {
           }
 
           state.shakeTrauma = Math.max(0, state.shakeTrauma - dt * 2.2);
+          state.crowdExcitement = Math.max(0, (state.crowdExcitement ?? 0) - dt * 0.42);
+          state.lastHitZoomTimer = Math.max(0, (state.lastHitZoomTimer ?? 0) - dt);
           particlesRef.current.update(dt);
         } else {
           simAccum += dt;
@@ -900,6 +909,10 @@ export default function App() {
         if (hudSyncAccum >= hudInterval || state.phase !== prevPhaseForHud) {
           hudSyncAccum = 0;
           prevPhaseForHud = state.phase;
+          const isPinch =
+            state.phase === 'fighting' &&
+            state.fighters.some((f) => f.action !== 'ko' && f.hp / Math.max(1, f.maxHp) < 0.3);
+          soundEngine.setBgmIntensity(isPinch);
           const [p1Name, p2Name] = getPlayerLabels();
           setHud(buildHudSnapshot(state, ghostHpRef.current, p1Name, p2Name, modeRef.current === 'online' ? pingMsRef.current : null, fpsRef.current));
         }

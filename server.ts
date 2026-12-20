@@ -203,6 +203,7 @@ function startRoomMatch(room: GameRoom): void {
   const extra: [FighterId, FighterId] | undefined =
     room.teamSize === 2 ? [room.players[2]!.fighterId, room.players[3]!.fighterId] : undefined;
   room.match = createMatchState(p0.fighterId, p1.fighterId, room.hpMultiplier, extra);
+  room.match.stageTheme = room.stageTheme;
   room.pendingEvents = [];
   room.rematchVotes.clear();
   room.status = 'playing';

@@ -326,6 +326,7 @@ export interface MatchState {
 export interface RoomPlayerInfo {
   slot: number;
   team?: 0 | 1;
+  seat?: number;
   name: string;
   fighterId: FighterId;
   ready: boolean;
@@ -349,6 +350,7 @@ export type ClientMessage =
   | { type: 'join_room'; code: string; playerName: string }
   | { type: 'select_fighter'; fighterId: FighterId }
   | { type: 'set_team'; team: 0 | 1 }
+  | { type: 'move_seat'; seat: number }
   | { type: 'set_hp_multiplier'; hpMultiplier: number }
   | { type: 'set_stage_theme'; stageTheme: StageTheme }
   | { type: 'toggle_ready'; ready: boolean }

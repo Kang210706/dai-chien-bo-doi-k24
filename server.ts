@@ -26,6 +26,7 @@ interface ConnectedPlayer {
   ws: WebSocket;
   slot: number;
   team: 0 | 1;
+  seat: number;
   name: string;
   fighterId: FighterId;
   ready: boolean;
@@ -117,6 +118,7 @@ function toRoomSnapshot(room: GameRoom): RoomSnapshot {
     return {
       slot: p.slot,
       team: p.team,
+      seat: p.seat,
       name: p.name,
       fighterId: p.fighterId,
       ready: p.ready,
@@ -290,6 +292,7 @@ async function startServer(): Promise<void> {
           ws,
           slot: 0,
           team: 0,
+          seat: customMode ? 2 : 0, // Host starts right in the center seat (like Arena of Valor!)
           name: sanitizeName(msg.playerName, 'Chiến thần 1'),
           fighterId: 'bo_khang',
           ready: false,
@@ -340,12 +343,19 @@ async function startServer(): Promise<void> {
         const defaultFighters: FighterId[] = ['bo_khang', 'chi_nho', 'thu_nginh', 'james_jesp', 'chanh_tho', 'bu_ngao', 'dat_mit', 'than_lan', 'o_chan', 'lay'];
         const t0Count = room.players.filter((p) => p && p.team === 0).length;
         const t1Count = room.players.filter((p) => p && p.team === 1).length;
+        const assignedTeam: 0 | 1 = room.customMode
+          ? (t0Count <= t1Count && t0Count < 5 ? 0 : 1)
+          : (t0Count === 0 ? 0 : 1);
+        const occupiedSeats = new Set(room.players.filter(Boolean).map((p) => p!.seat));
+        const seatOrder = room.customMode
+          ? assignedTeam === 0 ? [2, 1, 3, 0, 4] : [7, 6, 8, 5, 9]
+          : assignedTeam === 0 ? [0] : [1];
+        const openSeat = seatOrder.find((s) => !occupiedSeats.has(s)) ?? seatOrder[0];
         const player: ConnectedPlayer = {
           ws,
           slot: openSlot,
-          team: room.customMode
-            ? (t0Count <= t1Count && t0Count < 5 ? 0 : 1)
-            : (t0Count === 0 ? 0 : 1),
+          team: assignedTeam,
+          seat: openSeat,
           name: sanitizeName(msg.playerName, `Chiến thần ${openSlot + 1}`),
           fighterId: defaultFighters[openSlot % defaultFighters.length],
           ready: false,
@@ -401,6 +411,23 @@ async function startServer(): Promise<void> {
         return;
       }
 
+      if (msg.type === 'move_seat') {
+        if (room.status === 'playing' || (!room.customMode && room.status !== 'waiting')) return;
+        const targetSeat = Math.floor(Number(msg.seat));
+        const maxSeat = room.customMode ? 9 : 1;
+        if (!Number.isFinite(targetSeat) || targetSeat < 0 || targetSeat > maxSeat) return;
+        const taken = room.players.some((p) => p && p.slot !== slot && p.seat === targetSeat);
+        if (taken) {
+          sendMsg(ws, { type: 'room_error', message: 'Ô này đã có người ngồi rồi!' });
+          return;
+        }
+        player.seat = targetSeat;
+        player.team = room.customMode ? (targetSeat < 5 ? 0 : 1) : (targetSeat === 0 ? 0 : 1);
+        player.ready = false;
+        broadcastRoomUpdate(room);
+        return;
+      }
+
       if (msg.type === 'set_team') {
         if (room.status === 'playing' || (!room.customMode && room.status !== 'waiting')) return;
         const nextTeam: 0 | 1 = msg.team === 1 ? 1 : 0;
@@ -410,7 +437,12 @@ async function startServer(): Promise<void> {
           sendMsg(ws, { type: 'room_error', message: `Team ${nextTeam === 0 ? 'Xanh' : 'Đỏ'} đã đủ ${maxPerTeam}/${maxPerTeam} người!` });
           return;
         }
+        const occupiedSeats = new Set(room.players.filter((p) => p && p.slot !== slot).map((p) => p!.seat));
+        const seatOrder = room.customMode
+          ? nextTeam === 0 ? [2, 1, 3, 0, 4] : [7, 6, 8, 5, 9]
+          : nextTeam === 0 ? [0] : [1];
         player.team = nextTeam;
+        player.seat = seatOrder.find((s) => !occupiedSeats.has(s)) ?? seatOrder[0];
         player.ready = false;
         broadcastRoomUpdate(room);
         return;

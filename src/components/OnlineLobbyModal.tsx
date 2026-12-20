@@ -1,5 +1,6 @@
 import {
   ArrowLeft,
+  ArrowLeftRight,
   Check,
   Copy,
   Link2,
@@ -12,6 +13,7 @@ import {
 import { useEffect, useState } from 'react';
 import type { RoomSnapshot } from '../game/types.ts';
 import { normalizeRoomCode } from '../shared/roomLogic.ts';
+import { FighterPortraitCanvas } from './FighterPortraitCanvas.tsx';
 
 interface OnlineLobbyModalProps {
   initialCode: string;
@@ -23,6 +25,7 @@ interface OnlineLobbyModalProps {
   onCreateRoom: (playerName: string, teamSize: 1 | 2, customMode?: boolean) => void;
   onJoinRoom: (code: string, playerName: string) => void;
   onSetTeam?: (team: 0 | 1) => void;
+  onMoveSeat?: (seat: number) => void;
   onToggleReady?: () => void;
   onStartPickPhase?: () => void;
   onBack: () => void;
@@ -65,6 +68,7 @@ export function OnlineLobbyModal({
   onCreateRoom,
   onJoinRoom,
   onSetTeam,
+  onMoveSeat,
   onToggleReady,
   onStartPickPhase,
   onBack,
@@ -141,6 +145,234 @@ export function OnlineLobbyModal({
 
   const canShare = typeof navigator !== 'undefined' && typeof navigator.share === 'function';
 
+  // Full-screen Arena of Valor / Liên Quân-style clickable 5v5 seat room!
+  if (room && room.status === 'waiting') {
+    const isCustom = Boolean(room.customMode);
+    const topSeats = isCustom ? [0, 1, 2, 3, 4] : [0];
+    const bottomSeats = isCustom ? [5, 6, 7, 8, 9] : [1];
+    const findOccupant = (seatIdx: number) =>
+      room.players.find((p) => p && (p.seat ?? (p.slot)) === seatIdx) ?? null;
+    const totalInRoom = room.players.filter(Boolean).length;
+    const totalConfirmed = room.players.filter((p) => p?.ready).length;
+    const myPlayer = mySlot !== null ? room.players[mySlot] : null;
+    const myReady = Boolean(myPlayer?.ready);
+
+    const renderSeat = (seatIdx: number, team: 0 | 1) => {
+      const occ = findOccupant(seatIdx);
+      const isMe = occ !== null && occ.slot === mySlot;
+      const isHost = occ !== null && occ.slot === 0;
+      const borderClass = occ
+        ? isMe
+          ? 'border-[#F0C869] bg-[#16344B]'
+          : team === 0
+            ? 'border-sky-400/80 bg-[#10293E]'
+            : 'border-rose-400/80 bg-[#2C1826]'
+        : 'border-slate-500/45 bg-[#081523]/75 hover:border-[#F0C869]/80 hover:bg-[#10263A]/85';
+
+      return (
+        <div key={seatIdx} className="flex flex-col items-center gap-1 min-w-0">
+          <button
+            type="button"
+            disabled={Boolean(occ && !isMe)}
+            onClick={() => {
+              if (!occ) {
+                if (onMoveSeat) onMoveSeat(seatIdx);
+                else onSetTeam?.(team);
+              }
+            }}
+            aria-label={occ ? occ.name : `Chuyển vào ô ${seatIdx + 1}`}
+            className={`relative w-14 h-14 sm:w-20 sm:h-20 lg:w-24 lg:h-24 rounded-md border-2 flex items-center justify-center overflow-hidden ${borderClass} ${!occ ? 'cursor-pointer active:scale-95' : 'cursor-default'}`}
+          >
+            {occ ? (
+              <>
+                <FighterPortraitCanvas fighterId={occ.fighterId} width={88} height={88} />
+                {isHost && (
+                  <span
+                    title="Chủ phòng"
+                    className="absolute bottom-0 left-1/2 -translate-x-1/2 translate-y-1/2 rotate-45 w-3.5 h-3.5 bg-amber-400 border border-[#071117]"
+                  />
+                )}
+                {occ.ready && (
+                  <span className="absolute top-1 right-1 w-4 h-4 rounded-full bg-emerald-500 text-white flex items-center justify-center border border-[#071117]">
+                    <Check className="w-2.5 h-2.5" />
+                  </span>
+                )}
+              </>
+            ) : (
+              <>
+                <span className="font-display text-3xl sm:text-4xl font-bold text-slate-400/55 select-none">?</span>
+                <span className="absolute bottom-1 right-1 w-5 h-5 rounded-full bg-slate-900/90 border border-slate-400/60 text-slate-100 flex items-center justify-center">
+                  <ArrowLeftRight className="w-3 h-3" />
+                </span>
+              </>
+            )}
+          </button>
+          <span
+            className={`text-[10px] sm:text-xs font-bold truncate max-w-[66px] sm:max-w-[96px] leading-tight ${
+              isMe ? 'text-[#F6DC8C]' : occ ? 'text-slate-100' : 'text-transparent select-none'
+            }`}
+          >
+            {occ ? occ.name : '-'}
+          </span>
+        </div>
+      );
+    };
+
+    return (
+      <div
+        className="fixed inset-0 z-30 flex flex-col lg:flex-row overflow-hidden text-slate-100"
+        style={{
+          background:
+            'radial-gradient(circle at 38% 42%, #244963 0%, #0E2235 54%, #071320 100%)',
+        }}
+      >
+        {/* Left/Center Main Arena Room Stage */}
+        <div className="flex-1 flex flex-col min-h-0 px-3 sm:px-6 pt-[max(0.75rem,env(safe-area-inset-top))] pb-3">
+          {/* Top Bar */}
+          <div className="flex items-center justify-between gap-2 pb-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <button
+                type="button"
+                onClick={onBack}
+                className="h-9 px-2.5 rounded-lg bg-[#0A1927]/85 hover:bg-[#143048] border border-slate-500/45 text-slate-100 text-xs font-bold flex items-center gap-1 cursor-pointer shrink-0"
+              >
+                <ArrowLeft className="w-4 h-4" />
+                <span className="hidden sm:inline">Thoát</span>
+              </button>
+              <div className="min-w-0">
+                <div className="font-display text-lg sm:text-2xl font-extrabold uppercase tracking-wider text-[#F0E6D2] leading-none truncate">
+                  {isCustom ? 'PHÒNG CHỜ TỰ DO 5V5' : 'PHÒNG SOLO 1V1'}
+                </div>
+                <div className="text-[10px] sm:text-xs text-sky-200/80 truncate mt-0.5">
+                  Bấm vào bất kỳ ô trống (?) nào để đổi chỗ / đổi team!
+                </div>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={handleCopyCode}
+              className="h-9 px-3 rounded-lg bg-[#0A1927]/90 hover:bg-[#143048] border border-[#F0C869]/55 text-[#F6DC8C] font-mono-tabular text-xs sm:text-sm font-bold flex items-center gap-1.5 cursor-pointer shrink-0"
+            >
+              <span>ID: {room.code}</span>
+              {copiedType === 'code' ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+            </button>
+          </div>
+
+          {error && (
+            <div role="alert" className="mb-2 rounded-lg bg-rose-950/90 border border-rose-400/60 px-3 py-1.5 text-xs text-rose-200 text-center">
+              {error}
+            </div>
+          )}
+
+          {/* Top Row (Team Xanh) — VS — Bottom Row (Team Đỏ) */}
+          <div className="flex-1 flex flex-col items-center justify-center gap-4 sm:gap-7">
+            <div className="flex flex-col items-center gap-1.5 w-full">
+              <div className="text-[11px] font-extrabold uppercase tracking-widest text-sky-300">
+                Team Xanh ({topSeats.filter((s) => findOccupant(s)).length}/{topSeats.length})
+              </div>
+              <div className={`grid ${isCustom ? 'grid-cols-5 gap-2 sm:gap-4' : 'grid-cols-1'}`}>
+                {topSeats.map((s) => renderSeat(s, 0))}
+              </div>
+            </div>
+
+            <div className="font-display text-3xl sm:text-5xl font-black italic tracking-widest text-[#F6DC8C] leading-none select-none">
+              VS
+            </div>
+
+            <div className="flex flex-col items-center gap-1.5 w-full">
+              <div className={`grid ${isCustom ? 'grid-cols-5 gap-2 sm:gap-4' : 'grid-cols-1'}`}>
+                {bottomSeats.map((s) => renderSeat(s, 1))}
+              </div>
+              <div className="text-[11px] font-extrabold uppercase tracking-widest text-rose-300">
+                Team Đỏ ({bottomSeats.filter((s) => findOccupant(s)).length}/{bottomSeats.length})
+              </div>
+            </div>
+          </div>
+
+          {/* Bottom Room Meta Strip */}
+          <div className="flex items-center justify-center gap-3 pt-2 text-[11px] font-bold text-slate-300">
+            <span className="px-2.5 py-1 rounded bg-[#071320]/85 border border-slate-600/50">
+              {totalInRoom}/{room.maxPlayers ?? (isCustom ? 10 : 2)} người
+            </span>
+            <span className="px-2.5 py-1 rounded bg-[#071320]/85 border border-slate-600/50 text-emerald-300">
+              Sẵn sàng: {totalConfirmed}/{totalInRoom}
+            </span>
+          </div>
+        </div>
+
+        {/* Right Slim Invite & Start Sidebar (matches Arena of Valor right panel!) */}
+        <aside className="lg:w-64 shrink-0 bg-[#06121D]/92 border-t lg:border-t-0 lg:border-l border-slate-600/40 p-3 sm:p-4 pb-[max(0.9rem,env(safe-area-inset-bottom))] flex flex-col justify-between gap-3">
+          <div className="hidden lg:flex flex-col gap-3">
+            <div className="text-xs font-extrabold uppercase tracking-wider text-slate-300 border-b border-slate-700/70 pb-2">
+              Mời bạn vào phòng
+            </div>
+            <div className="rounded-lg bg-[#0B1E2E] border border-slate-600/50 p-2.5 text-center">
+              <div className="text-[10px] uppercase tracking-widest text-sky-300 font-bold">Mã phòng</div>
+              <div className="font-mono-tabular text-2xl font-extrabold tracking-[0.2em] text-[#F6DC8C] mt-0.5 select-all">
+                {room.code}
+              </div>
+              <div className="text-[10px] text-slate-400 font-mono-tabular break-all mt-1.5 select-all">
+                {getShareUrl()}
+              </div>
+            </div>
+          </div>
+
+          <div className="space-y-2">
+            <div className="grid grid-cols-2 lg:grid-cols-1 gap-2">
+              <button
+                type="button"
+                onClick={handleCopyLink}
+                className="min-h-[40px] px-3 rounded-lg bg-[#10283D] hover:bg-[#193B58] border border-slate-500/55 text-slate-100 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                {copiedType === 'link' ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Link2 className="w-3.5 h-3.5" />}
+                <span>{copiedType === 'link' ? 'Đã chép link' : 'Chép link mời'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={canShare ? handleShareInvite : handleCopyCode}
+                className="min-h-[40px] px-3 rounded-lg bg-[#173A54] hover:bg-[#204F72] border border-sky-400/50 text-sky-100 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <Share2 className="w-3.5 h-3.5" />
+                <span>Mời bạn</span>
+              </button>
+            </div>
+
+            {copiedType === 'fail' && (
+              <p className="text-[10px] text-amber-300 text-center">
+                Nhấn giữ mã phòng để sao chép thủ công.
+              </p>
+            )}
+
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={onToggleReady}
+                className={`flex-1 min-h-[46px] px-3 rounded-lg font-extrabold text-sm uppercase tracking-wide flex items-center justify-center gap-1.5 cursor-pointer border-2 ${
+                  myReady
+                    ? 'bg-emerald-600 border-emerald-300 text-white'
+                    : 'bg-[#2C6BA0] hover:bg-[#367EBC] border-[#93C5FD] text-white'
+                }`}
+              >
+                <Check className="w-4 h-4" />
+                <span>{myReady ? 'Đã Xác Nhận' : 'Xác Nhận'}</span>
+              </button>
+              {isCustom && mySlot === 0 && onStartPickPhase && (
+                <button
+                  type="button"
+                  onClick={onStartPickPhase}
+                  className="min-h-[46px] px-3.5 rounded-lg bg-[#C8AA6E] hover:bg-[#D8BD85] border-2 border-[#F6DC8C] text-[#071117] font-extrabold text-sm uppercase cursor-pointer shrink-0"
+                >
+                  Bắt đầu
+                </button>
+              )}
+            </div>
+          </div>
+        </aside>
+      </div>
+    );
+  }
+
   return (
     <div className="fixed inset-0 z-30 flex items-center justify-center p-3 sm:p-4 bg-[#071117]/94">
       <div className="w-full max-w-lg max-h-[92dvh] overflow-y-auto rounded-2xl bg-[#0F2029]/96 border border-[#3E9E98]/50 p-4 sm:p-7 shadow-2xl">
@@ -188,145 +420,6 @@ export function OnlineLobbyModal({
           </div>
         )}
 
-        {room && room.status === 'waiting' ? (
-          <div className="space-y-4">
-            <div className="rounded-xl bg-[#09161D] border border-[#3E9E98]/55 p-4 sm:p-5 text-center">
-              <div className="text-[11px] font-bold uppercase tracking-widest text-[#67C7C0] mb-1">
-                Mã Phòng Của Bạn
-              </div>
-              <div
-                data-testid="room-code-display"
-                className="font-mono-tabular text-4xl sm:text-5xl font-bold tracking-[0.22em] text-white select-all"
-              >
-                {room.code}
-              </div>
-
-              <div className="mt-3 px-2.5 py-2 rounded-lg bg-[#0E1E26] border border-slate-700/70 text-[11px] text-slate-300 font-mono-tabular break-all select-all">
-                {getShareUrl()}
-              </div>
-
-              <div className="mt-4 grid grid-cols-2 sm:flex sm:flex-wrap items-center justify-center gap-2">
-                <button
-                  type="button"
-                  onClick={handleCopyCode}
-                  className="min-h-[44px] px-3.5 py-2 rounded-xl bg-[#3E9E98] hover:bg-[#318580] text-[#061419] font-bold text-xs sm:text-sm flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
-                >
-                  {copiedType === 'code' ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
-                  <span>{copiedType === 'code' ? 'Đã chép mã' : 'Chép mã'}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={handleCopyLink}
-                  className="min-h-[44px] px-3.5 py-2 rounded-xl bg-[#172F3C] hover:bg-[#214152] text-slate-100 font-semibold text-xs sm:text-sm flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
-                >
-                  {copiedType === 'link' ? <Check className="w-4 h-4" /> : <Link2 className="w-4 h-4" />}
-                  <span>{copiedType === 'link' ? 'Đã chép link' : 'Chép link mời'}</span>
-                </button>
-                {canShare && (
-                  <button
-                    type="button"
-                    onClick={handleShareInvite}
-                    className="col-span-2 min-h-[44px] px-4 py-2 rounded-xl bg-[#E11D48] hover:bg-[#BE123C] text-white font-bold text-xs sm:text-sm flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
-                  >
-                    <Share2 className="w-4 h-4" />
-                    <span>Gửi lời mời ngay</span>
-                  </button>
-                )}
-              </div>
-
-              {copiedType === 'fail' && (
-                <p className="mt-2 text-xs text-amber-300">
-                  Trình duyệt chặn chép tự động — hãy nhấn giữ mã phòng hoặc link ở trên để sao chép.
-                </p>
-              )}
-            </div>
-
-            {/* Team Selection BEFORE Pick Phase! */}
-            <div className="space-y-2.5">
-              <div className="flex items-center justify-between text-xs text-slate-200">
-                <span className="font-extrabold uppercase tracking-wider text-amber-300">
-                  Bước 1: Chọn Bên ({room.players.filter(Boolean).length}/{room.maxPlayers ?? (room.teamSize ?? 1) * 2})
-                </span>
-                <span className="text-[11px] text-slate-300">
-                  Đã xác nhận {room.players.filter((p) => p?.ready).length}/{room.players.filter(Boolean).length}
-                </span>
-              </div>
-              <div className="grid grid-cols-2 gap-2.5">
-                {([0, 1] as const).map((tm) => {
-                  const maxPerTeam = room.customMode ? 5 : 1;
-                  const members = room.players.filter((p) => p && (p.team ?? 0) === tm);
-                  const myPlayer = mySlot !== null ? room.players[mySlot] : null;
-                  const isMyTeam = myPlayer ? (myPlayer.team ?? 0) === tm : false;
-                  return (
-                    <div
-                      key={tm}
-                      className={`rounded-xl border p-2.5 flex flex-col gap-2 ${
-                        tm === 0
-                          ? 'bg-sky-950/50 border-sky-400/50'
-                          : 'bg-rose-950/50 border-rose-400/50'
-                      }`}
-                    >
-                      <div className={`text-xs font-extrabold uppercase flex items-center justify-between ${tm === 0 ? 'text-sky-300' : 'text-rose-300'}`}>
-                        <span>{tm === 0 ? 'Team Xanh' : 'Team Đỏ'}</span>
-                        <span>{members.length}/{maxPerTeam}</span>
-                      </div>
-                      <div className="space-y-1 min-h-[38px]">
-                        {members.length > 0 ? members.map((m) => (
-                          <div key={m!.slot} className="flex items-center justify-between gap-1 px-2 py-1 rounded bg-[#071117]/70 text-[11px] font-bold text-white">
-                            <span className="truncate">{m!.name}{m!.slot === 0 ? ' ★' : ''}</span>
-                            {m!.ready && <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />}
-                          </div>
-                        )) : (
-                          <div className="text-[11px] text-slate-400 italic py-1 text-center">Chưa có ai</div>
-                        )}
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => onSetTeam?.(tm)}
-                        className={`min-h-[36px] rounded-lg text-xs font-extrabold cursor-pointer border ${
-                          isMyTeam
-                            ? tm === 0
-                              ? 'bg-sky-500 border-sky-200 text-[#051419]'
-                              : 'bg-rose-500 border-rose-200 text-white'
-                            : 'bg-[#09161D] border-slate-600 text-slate-200 hover:border-slate-400'
-                        }`}
-                      >
-                        {isMyTeam ? 'Đang ở bên này' : tm === 0 ? 'Chọn Team Xanh' : 'Chọn Team Đỏ'}
-                      </button>
-                    </div>
-                  );
-                })}
-              </div>
-              <div className="flex gap-2 pt-1">
-                <button
-                  type="button"
-                  onClick={onToggleReady}
-                  className={`flex-1 min-h-[46px] px-4 rounded-xl font-extrabold text-sm cursor-pointer flex items-center justify-center gap-2 ${
-                    mySlot !== null && room.players[mySlot]?.ready
-                      ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
-                      : 'bg-[#E11D48] hover:bg-[#BE123C] text-white'
-                  }`}
-                >
-                  <Check className="w-4 h-4" />
-                  <span>
-                    {mySlot !== null && room.players[mySlot]?.ready
-                      ? 'Đã xác nhận (Chờ đối thủ...)'
-                      : 'Xác Nhận Vào Pick Tướng'}
-                  </span>
-                </button>
-                {room.customMode && mySlot === 0 && onStartPickPhase && (
-                  <button
-                    type="button"
-                    onClick={onStartPickPhase}
-                    className="min-h-[46px] px-3.5 rounded-xl bg-fuchsia-600 hover:bg-fuchsia-500 text-white font-extrabold text-xs cursor-pointer shrink-0"
-                  >
-                    Pick Ngay
-                  </button>
-                )}
-              </div>
-            </div>
-          </div>
-        ) : (
           <div className="space-y-4 sm:space-y-5">
             <div>
               <label
@@ -425,7 +518,6 @@ export function OnlineLobbyModal({
               </button>
             </form>
           </div>
-        )}
       </div>
     </div>
   );

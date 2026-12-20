@@ -1078,6 +1078,12 @@ export default function App() {
     socketRef.current?.send({ type: 'set_team', team });
   }, []);
 
+  const handleMoveSeat = useCallback((seat: number) => {
+    soundEngine.unlock();
+    soundEngine.playClick();
+    socketRef.current?.send({ type: 'move_seat', seat });
+  }, []);
+
   const handleStartPickPhase = useCallback(() => {
     soundEngine.unlock();
     soundEngine.playClick();
@@ -1226,6 +1232,7 @@ export default function App() {
           onCreateRoom={handleCreateRoom}
           onJoinRoom={handleJoinRoom}
           onSetTeam={handleSetTeam}
+          onMoveSeat={handleMoveSeat}
           onToggleReady={handleToggleReady}
           onStartPickPhase={handleStartPickPhase}
           onBack={handleLeaveToTitle}

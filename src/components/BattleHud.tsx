@@ -192,8 +192,8 @@ export function BattleHud({
               </span>
             </div>
 
-            {/* Beveled HP Bar with trailing damage ghost */}
-            <div className="relative h-4 sm:h-6 rounded-sm bg-[#09151C] border-2 border-[#081319] overflow-hidden mobile-landscape-hp">
+            {/* Beveled HP Bar with trailing damage ghost & crisp glossy highlight */}
+            <div className="relative h-4 sm:h-6 rounded-sm bg-[#09151C] border-2 border-[#081319] overflow-hidden shadow-inner mobile-landscape-hp">
               <div
                 className="absolute inset-y-0 left-0 bg-amber-400"
                 style={{ width: `${p1GhostPct}%` }}
@@ -205,11 +205,12 @@ export function BattleHud({
                   backgroundColor: p1Pct < 28 ? '#EF4444' : p1Pct < 55 ? '#F59E0B' : '#22C55E',
                 }}
               />
+              <div className="pointer-events-none absolute inset-x-0 top-0 h-[38%] bg-white/22" />
             </div>
 
             {/* Nộ (Ultimate) Energy Gauge */}
             <div className="flex items-center gap-1.5">
-              <div className="relative flex-1 h-2 sm:h-2.5 rounded-sm bg-[#09151C] border border-slate-700 overflow-hidden">
+              <div className={`relative flex-1 h-2 sm:h-2.5 rounded-sm bg-[#09151C] border overflow-hidden ${hud.p1Energy >= 100 ? 'border-amber-300 ring-1 ring-amber-400/70' : 'border-slate-700'}`}>
                 <div
                   className="absolute inset-y-0 left-0"
                   style={{
@@ -286,7 +287,7 @@ export function BattleHud({
               </div>
             </div>
 
-            <div className="relative h-4 sm:h-6 rounded-sm bg-[#09151C] border-2 border-[#081319] overflow-hidden mobile-landscape-hp">
+            <div className="relative h-4 sm:h-6 rounded-sm bg-[#09151C] border-2 border-[#081319] overflow-hidden shadow-inner mobile-landscape-hp">
               <div
                 className="absolute inset-y-0 right-0 bg-amber-400"
                 style={{ width: `${p2GhostPct}%` }}
@@ -298,13 +299,14 @@ export function BattleHud({
                   backgroundColor: p2Pct < 28 ? '#EF4444' : p2Pct < 55 ? '#F59E0B' : '#22C55E',
                 }}
               />
+              <div className="pointer-events-none absolute inset-x-0 top-0 h-[38%] bg-white/22" />
             </div>
 
             <div className="flex items-center gap-1.5">
               <span className="font-mono-tabular text-[10px] sm:text-[11px] font-bold text-rose-300 hud-stroke-sm shrink-0">
                 NỘ {Math.round(hud.p2Energy)}%
               </span>
-              <div className="relative flex-1 h-2 sm:h-2.5 rounded-sm bg-[#09151C] border border-slate-700 overflow-hidden">
+              <div className={`relative flex-1 h-2 sm:h-2.5 rounded-sm bg-[#09151C] border overflow-hidden ${hud.p2Energy >= 100 ? 'border-amber-300 ring-1 ring-amber-400/70' : 'border-slate-700'}`}>
                 <div
                   className="absolute inset-y-0 right-0"
                   style={{

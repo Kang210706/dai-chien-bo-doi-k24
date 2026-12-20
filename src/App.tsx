@@ -8,12 +8,12 @@ import { computeBotInput, createBotBrain } from './game/ai.ts';
 import { soundEngine } from './game/audio.ts';
 import {
   ARENA_LEFT,
-  ARENA_PLATFORMS,
   ARENA_RIGHT,
   GRAVITY,
   GROUND_Y,
   createMatchState,
   emptyInput,
+  getStagePlatforms,
   stepMatch,
 } from './game/engine.ts';
 import { ParticlePool } from './game/particles.ts';
@@ -746,7 +746,7 @@ export default function App() {
                     f.vy += GRAVITY * dt;
                     f.y += f.vy * dt;
                     if (f.vy >= 0 && !effInput.block) {
-                      for (const plat of ARENA_PLATFORMS) {
+                      for (const plat of getStagePlatforms(state.stageTheme ?? stageThemeRef.current)) {
                         if (f.x >= plat.x - 16 && f.x <= plat.x + plat.w + 16 && prevY <= plat.y + 8 && f.y >= plat.y) {
                           f.y = plat.y;
                           f.vy = 0;

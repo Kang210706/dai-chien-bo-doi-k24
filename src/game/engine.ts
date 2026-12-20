@@ -12,13 +12,15 @@ import type {
   ProjectileKind,
   ProjectileState,
   StageHazard,
+  StageTheme,
 } from './types.ts';
 
 export const ARENA_WIDTH = 1700;
 export const ARENA_LEFT = 80;
 export const ARENA_RIGHT = 1620;
 export const GROUND_Y = 560;
-export const GRAVITY = 1880;
+// Tuned so every fighter (jumpForce >= 660) reaches >= 143px apex and clears every platform directly without bounce pads
+export const GRAVITY = 1520;
 export const ROUND_DURATION = 99;
 export const WINS_NEEDED = 2;
 
@@ -29,16 +31,49 @@ export interface ArenaPlatform {
   label?: string;
 }
 
-export const ARENA_PLATFORMS: ArenaPlatform[] = [
-  { x: 250, y: 425, w: 260 },
-  { x: 1190, y: 425, w: 260 },
-  { x: 720, y: 318, w: 260 },
-];
+export const STAGE_PLATFORMS: Record<StageTheme, ArenaPlatform[]> = {
+  sunset: [
+    { x: 220, y: 452, w: 260 },
+    { x: 1220, y: 452, w: 260 },
+    { x: 690, y: 348, w: 320 },
+  ],
+  neon: [
+    { x: 170, y: 458, w: 230 },
+    { x: 1300, y: 458, w: 230 },
+    { x: 460, y: 356, w: 270 },
+    { x: 970, y: 356, w: 270 },
+  ],
+  pasture: [
+    { x: 350, y: 456, w: 340 },
+    { x: 1010, y: 456, w: 340 },
+    { x: 720, y: 350, w: 260 },
+  ],
+  karaoke: [
+    { x: 170, y: 462, w: 220 },
+    { x: 560, y: 448, w: 580 },
+    { x: 1310, y: 462, w: 220 },
+    { x: 730, y: 342, w: 240 },
+  ],
+  wc: [
+    { x: 200, y: 454, w: 300 },
+    { x: 640, y: 454, w: 420 },
+    { x: 1200, y: 454, w: 300 },
+    { x: 320, y: 350, w: 240 },
+    { x: 1140, y: 350, w: 240 },
+  ],
+  traffic: [
+    { x: 160, y: 464, w: 290 },
+    { x: 620, y: 452, w: 440 },
+    { x: 1230, y: 464, w: 290 },
+    { x: 430, y: 348, w: 840 },
+  ],
+};
 
-export const BOUNCE_PADS = [
-  { x: 130, y: GROUND_Y, radius: 36 },
-  { x: 1570, y: GROUND_Y, radius: 36 },
-];
+export function getStagePlatforms(theme: StageTheme = 'sunset'): ArenaPlatform[] {
+  return STAGE_PLATFORMS[theme] ?? STAGE_PLATFORMS.sunset;
+}
+
+export const ARENA_PLATFORMS: ArenaPlatform[] = STAGE_PLATFORMS.sunset;
 
 export function emptyInput(): InputState {
   return {
@@ -1648,10 +1683,7 @@ function stepFighter(
     }
   }
 
-  // Variable jump height cut when jump key released early
-  if (!input.jump && f.prevInput.jump && f.vy < -220 && f.action === 'jump') {
-    f.vy *= 0.48;
-  }
+  // Full-height consistent jump arc so a single mobile tap always clears platforms cleanly!
 
   // Yoga float holds altitude gently
   if (f.specialForm === 'yoga' && f.action === 'skill2') {
@@ -1671,11 +1703,12 @@ function stepFighter(
       f.walkCycle += Math.abs(f.x - prevX) * 0.065;
     }
 
-    // One-way Arena Platforms (jump through from below, land on top; hold Block/S/Down to drop!)
+    // One-way Arena Platforms per map (jump through from below, land on top; hold Block/S/Down to drop!)
+    const platforms = getStagePlatforms(state.stageTheme);
     let landedOnPlatform = false;
     const wantsDrop = input.block && f.grounded && f.y < GROUND_Y - 10;
     if (!wantsDrop && f.vy >= 0) {
-      for (const plat of ARENA_PLATFORMS) {
+      for (const plat of platforms) {
         if (
           f.x >= plat.x - 16 &&
           f.x <= plat.x + plat.w + 16 &&
@@ -1714,25 +1747,10 @@ function stepFighter(
       if (f.action === 'jump') {
         f.action = Math.abs(f.vx) > 20 ? 'walk' : 'idle';
       }
-
-      // Corner Bounce Pads! Launch sky-high with hilarious BOING!
-      if (f.action !== 'ko') {
-        for (const pad of BOUNCE_PADS) {
-          if (Math.abs(f.x - pad.x) <= pad.radius && f.vy === 0 && !input.block) {
-            f.vy = -860;
-            f.grounded = false;
-            f.squashX = 0.78;
-            f.squashY = 1.28;
-            emitEvent(state, 'jump', pad.x, GROUND_Y - 12, f.slot, '#FDE047', 1.2);
-            addCallout(state, pad.x, GROUND_Y - 90, 'BOING!', '#FDE047', 0.75, 1.05);
-            break;
-          }
-        }
-      }
     } else if (!landedOnPlatform && f.y < GROUND_Y - 2) {
       // Check if fighter walked off a platform edge
       let stillOnPlat = false;
-      for (const plat of ARENA_PLATFORMS) {
+      for (const plat of platforms) {
         if (Math.abs(f.y - plat.y) <= 4 && f.x >= plat.x - 16 && f.x <= plat.x + plat.w + 16) {
           stillOnPlat = true;
           break;
@@ -1985,7 +2003,7 @@ function stepItems(state: MatchState, dt: number): void {
     const prevY = item.y;
     item.vy += GRAVITY * 0.45 * dt;
     item.y += item.vy * dt;
-    for (const plat of ARENA_PLATFORMS) {
+    for (const plat of getStagePlatforms(state.stageTheme)) {
       if (item.vy >= 0 && item.x >= plat.x && item.x <= plat.x + plat.w && prevY <= plat.y && item.y >= plat.y) {
         item.y = plat.y;
         item.vy = 0;
@@ -2055,12 +2073,23 @@ function stepHazard(state: MatchState, dt: number): void {
         emitEvent(state, 'hazard_warn', next.x, GROUND_Y - 60, undefined, '#F43F5E', 1);
       } else {
         const fromLeft = Math.random() < 0.5;
-        const speed = theme === 'pasture' ? 680 : 610;
+        const speed =
+          theme === 'traffic' ? 760 :
+          theme === 'pasture' ? 680 :
+          theme === 'karaoke' ? 640 :
+          theme === 'wc' ? 690 :
+          610;
+        const kind =
+          theme === 'pasture' ? 'cow_stampede' :
+          theme === 'karaoke' ? 'flying_mic' :
+          theme === 'wc' ? 'slip_soap' :
+          theme === 'traffic' ? 'ninjalead_scooter' :
+          'sunset_tire';
         const next: StageHazard = {
           id: state.nextEntityId++,
-          kind: theme === 'pasture' ? 'cow_stampede' : 'sunset_tire',
+          kind,
           x: fromLeft ? ARENA_LEFT - 120 : ARENA_RIGHT + 120,
-          y: GROUND_Y,
+          y: kind === 'flying_mic' ? GROUND_Y - 58 : GROUND_Y,
           vx: fromLeft ? speed : -speed,
           warnTimer: 1.15,
           active: false,
@@ -2111,7 +2140,12 @@ function stepHazard(state: MatchState, dt: number): void {
           state,
           f.x,
           f.y - 160,
-          hz.kind === 'cow_stampede' ? 'BÒ HÚC!' : hz.kind === 'neon_lightning' ? 'SÉT ĐÁNH!' : 'LỐP CÁN!',
+          hz.kind === 'cow_stampede' ? 'BÒ HÚC!' :
+          hz.kind === 'neon_lightning' ? 'SÉT ĐÁNH!' :
+          hz.kind === 'flying_mic' ? 'MICRO HÚ!' :
+          hz.kind === 'slip_soap' ? 'TRƠN XÀ BÔNG!' :
+          hz.kind === 'ninjalead_scooter' ? 'NINJA LEAD!' :
+          'LỐP CÁN!',
           '#FB923C',
           0.95,
           1.15

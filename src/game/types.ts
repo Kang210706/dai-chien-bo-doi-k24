@@ -12,7 +12,7 @@ export type FighterId =
 
 export type GameMode = 'ai' | 'local' | 'online' | '2v2';
 
-export type StageTheme = 'sunset' | 'neon' | 'pasture';
+export type StageTheme = 'sunset' | 'neon' | 'pasture' | 'karaoke' | 'wc' | 'traffic';
 
 export type AiDifficulty = 'easy' | 'normal' | 'hard';
 
@@ -217,7 +217,13 @@ export interface ArenaItem {
   ttl: number;
 }
 
-export type StageHazardKind = 'cow_stampede' | 'neon_lightning' | 'sunset_tire';
+export type StageHazardKind =
+  | 'cow_stampede'
+  | 'neon_lightning'
+  | 'sunset_tire'
+  | 'flying_mic'
+  | 'slip_soap'
+  | 'ninjalead_scooter';
 
 export interface StageHazard {
   id: number;

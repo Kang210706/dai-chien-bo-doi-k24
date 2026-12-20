@@ -54,7 +54,7 @@ export function MatchModal({
         role="dialog"
         aria-modal="true"
         aria-label={variant === 'paused' ? 'Tạm dừng trận đấu' : 'Kết quả trận đấu'}
-        className="w-full max-w-md rounded-xl bg-[#0F2029] border border-[#3E9E98]/50 p-6 shadow-2xl text-center"
+        className="w-full max-w-md rounded-2xl bg-[#0D1E27] border-2 border-[#3E9E98]/60 p-6 shadow-2xl text-center"
       >
         {variant === 'paused' ? (
           <>
@@ -160,10 +160,16 @@ export function MatchModal({
           </>
         ) : (
           <>
-            <div className="mx-auto w-14 h-14 rounded-full bg-amber-500/20 border border-amber-400/50 flex items-center justify-center mb-3">
-              <Trophy className="w-7 h-7 text-amber-300" />
+            <div className={`mx-auto w-16 h-16 rounded-full border-2 flex items-center justify-center mb-3 ${
+              winnerText === 'Gà vậy ba'
+                ? 'bg-rose-500/20 border-rose-400/60'
+                : 'bg-amber-500/20 border-amber-300/70 shadow-lg shadow-amber-900/40'
+            }`}>
+              <Trophy className={`w-8 h-8 ${winnerText === 'Gà vậy ba' ? 'text-rose-300' : 'text-amber-300'}`} />
             </div>
-            <h2 className="font-display text-4xl font-extrabold uppercase tracking-wide text-white">
+            <h2 className={`font-display text-4xl sm:text-5xl font-extrabold italic uppercase tracking-wide ${
+              winnerText === 'Gà vậy ba' ? 'text-rose-300' : 'text-amber-200'
+            }`}>
               {winnerText ?? 'Kết Thúc Trận Đấu'}
             </h2>
             {subText && <p className="text-sm text-slate-300 mt-1">{subText}</p>}

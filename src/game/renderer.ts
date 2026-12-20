@@ -1,4 +1,4 @@
-import { ARENA_LEFT, ARENA_PLATFORMS, ARENA_RIGHT, ARENA_WIDTH, BOUNCE_PADS, GROUND_Y } from './engine.ts';
+import { ARENA_LEFT, ARENA_RIGHT, ARENA_WIDTH, GROUND_Y, getStagePlatforms } from './engine.ts';
 import type { ParticlePool } from './particles.ts';
 import { getFighterSpec } from './roster.ts';
 import type { FighterId, FighterState, MatchState, ProjectileState, StageTheme } from './types.ts';
@@ -123,6 +123,110 @@ function ensureCachedBackdrop(viewW: number, viewH: number, theme: StageTheme = 
     octx.fillRect(0, railY, padW, padH * 0.35);
     octx.fillStyle = '#22D3EE';
     octx.fillRect(0, railY - 4, padW, 4);
+  } else if (theme === 'karaoke') {
+    // Hilarious Neon Karaoke Room ("Phòng Karaoke Hàng Xóm"!)
+    const sky = octx.createLinearGradient(0, 0, 0, padH);
+    sky.addColorStop(0, '#1E0836');
+    sky.addColorStop(0.5, '#701A75');
+    sky.addColorStop(0.82, '#BE185D');
+    sky.addColorStop(1, '#111827');
+    octx.fillStyle = sky;
+    octx.fillRect(0, 0, padW, padH);
+
+    // Disco mirrorball glow at top center
+    const mb = octx.createRadialGradient(padW * 0.5, padH * 0.16, 6, padW * 0.5, padH * 0.16, Math.min(padW, padH) * 0.34);
+    mb.addColorStop(0, 'rgba(255, 255, 255, 0.92)');
+    mb.addColorStop(0.25, 'rgba(253, 224, 71, 0.45)');
+    mb.addColorStop(1, 'rgba(236, 72, 153, 0)');
+    octx.fillStyle = mb;
+    octx.beginPath();
+    octx.arc(padW * 0.5, padH * 0.16, Math.min(padW, padH) * 0.34, 0, Math.PI * 2);
+    octx.fill();
+    octx.fillStyle = '#E2E8F0';
+    octx.beginPath();
+    octx.arc(padW * 0.5, padH * 0.16, Math.min(padW, padH) * 0.06, 0, Math.PI * 2);
+    octx.fill();
+
+    // Retro LED equalizer wall columns
+    const eqColors = ['#FDE047', '#F472B6', '#38BDF8', '#A855F7', '#4ADE80'];
+    for (let i = 0; i < 18; i++) {
+      const ex = (i / 18) * padW + 6;
+      const eh = padH * (0.14 + ((i * 37) % 10) * 0.032);
+      octx.fillStyle = eqColors[i % eqColors.length];
+      octx.globalAlpha = 0.28;
+      octx.fillRect(ex, padH * 0.72 - eh, padW / 18 - 14, eh);
+    }
+    octx.globalAlpha = 1;
+  } else if (theme === 'wc') {
+    // Hilarious School Bathroom ("WC Trường Học"!)
+    const sky = octx.createLinearGradient(0, 0, 0, padH);
+    sky.addColorStop(0, '#0E7490');
+    sky.addColorStop(0.45, '#14B8A6');
+    sky.addColorStop(0.8, '#CCFBF1');
+    sky.addColorStop(1, '#115E59');
+    octx.fillStyle = sky;
+    octx.fillRect(0, 0, padW, padH);
+
+    // Crisp ceramic tile grid
+    octx.strokeStyle = 'rgba(255, 255, 255, 0.28)';
+    octx.lineWidth = 2;
+    for (let tx = 0; tx < padW; tx += 64) {
+      octx.beginPath();
+      octx.moveTo(tx, 0);
+      octx.lineTo(tx, padH * 0.8);
+      octx.stroke();
+    }
+    for (let ty = 0; ty < padH * 0.8; ty += 48) {
+      octx.beginPath();
+      octx.moveTo(0, ty);
+      octx.lineTo(padW, ty);
+      octx.stroke();
+    }
+
+    // Stall door silhouettes in background
+    for (let s = 0; s < 5; s++) {
+      const sx = padW * (0.08 + s * 0.19);
+      octx.fillStyle = 'rgba(15, 118, 110, 0.42)';
+      octx.fillRect(sx, padH * 0.3, padW * 0.14, padH * 0.48);
+      octx.strokeStyle = 'rgba(255, 255, 255, 0.45)';
+      octx.strokeRect(sx, padH * 0.3, padW * 0.14, padH * 0.48);
+    }
+  } else if (theme === 'traffic') {
+    // Hilarious Rush-Hour Traffic Jam ("Ngã Tư Kẹt Xe"!)
+    const sky = octx.createLinearGradient(0, 0, 0, padH);
+    sky.addColorStop(0, '#1E293B');
+    sky.addColorStop(0.42, '#475569');
+    sky.addColorStop(0.75, '#D97706');
+    sky.addColorStop(1, '#111827');
+    octx.fillStyle = sky;
+    octx.fillRect(0, 0, padW, padH);
+
+    // Distant traffic jam bokeh (red tail lights & warm headlights!)
+    for (let i = 0; i < 20; i++) {
+      const lx = (i / 20) * padW + 18;
+      const ly = padH * (0.64 + (i % 2) * 0.06);
+      octx.fillStyle = i % 3 === 0 ? 'rgba(253, 224, 71, 0.55)' : 'rgba(239, 68, 68, 0.58)';
+      octx.beginPath();
+      octx.arc(lx, ly, 10 + (i % 3) * 5, 0, Math.PI * 2);
+      octx.fill();
+    }
+
+    // Tall traffic signal pole silhouette
+    octx.fillStyle = '#0F172A';
+    octx.fillRect(padW * 0.84, padH * 0.12, 12, padH * 0.65);
+    octx.fillRect(padW * 0.815, padH * 0.14, 48, 106);
+    octx.fillStyle = '#EF4444';
+    octx.beginPath();
+    octx.arc(padW * 0.815 + 24, padH * 0.14 + 22, 12, 0, Math.PI * 2);
+    octx.fill();
+    octx.fillStyle = '#FACC15';
+    octx.beginPath();
+    octx.arc(padW * 0.815 + 24, padH * 0.14 + 54, 12, 0, Math.PI * 2);
+    octx.fill();
+    octx.fillStyle = '#22C55E';
+    octx.beginPath();
+    octx.arc(padW * 0.815 + 24, padH * 0.14 + 86, 12, 0, Math.PI * 2);
+    octx.fill();
   } else {
     // Vibrant Comic Sunset Rooftop Arena ("Hoàng Hôn K24"!)
     const sky = octx.createLinearGradient(0, 0, 0, padH);
@@ -292,7 +396,12 @@ function drawStageBackdrop(
   }
 }
 
-function drawArenaFloor(ctx: CanvasRenderingContext2D, timeSec: number, excitement = 0): void {
+function drawArenaFloor(
+  ctx: CanvasRenderingContext2D,
+  timeSec: number,
+  excitement = 0,
+  theme: StageTheme = 'sunset'
+): void {
   // Festive overhead pennant flags swaying in the breeze!
   ctx.save();
   ctx.strokeStyle = '#F8FAFC';
@@ -389,12 +498,21 @@ function drawArenaFloor(ctx: CanvasRenderingContext2D, timeSec: number, exciteme
   ctx.stroke();
   ctx.setLineDash([]);
 
-  // 3 Jumpable One-Way Platforms ("Chướng ngại vật để nhảy & combo!")
-  for (const plat of ARENA_PLATFORMS) {
+  // Unique Jumpable One-Way Platforms per map (NO bounce pads, NO text labels!)
+  const platforms = getStagePlatforms(theme);
+  const deckStyle =
+    theme === 'karaoke' ? { body: '#3B0764', trim: '#F472B6', trimHi: '#FDE047', post: 'rgba(244,114,182,0.45)' } :
+    theme === 'wc' ? { body: '#F0FDFA', trim: '#14B8A6', trimHi: '#2DD4BF', post: 'rgba(20,184,166,0.5)' } :
+    theme === 'traffic' ? { body: '#334155', trim: '#FACC15', trimHi: '#F59E0B', post: 'rgba(15,23,42,0.85)' } :
+    theme === 'pasture' ? { body: '#78350F', trim: '#22C55E', trimHi: '#4ADE80', post: 'rgba(120,53,15,0.75)' } :
+    theme === 'neon' ? { body: '#0F172A', trim: '#38BDF8', trimHi: '#E879F9', post: 'rgba(56,189,248,0.42)' } :
+    { body: '#1E293B', trim: '#38BDF8', trimHi: '#FBBF24', post: 'rgba(15,23,42,0.72)' };
+
+  for (const plat of platforms) {
     ctx.save();
-    // Subtle dark steel truss pillars underneath
-    ctx.strokeStyle = 'rgba(15, 23, 42, 0.72)';
-    ctx.lineWidth = 6;
+    // Subtle themed support pillars underneath
+    ctx.strokeStyle = deckStyle.post;
+    ctx.lineWidth = theme === 'traffic' ? 10 : 6;
     ctx.beginPath();
     ctx.moveTo(plat.x + 22, plat.y + 18);
     ctx.lineTo(plat.x + 22, GROUND_Y);
@@ -402,62 +520,59 @@ function drawArenaFloor(ctx: CanvasRenderingContext2D, timeSec: number, exciteme
     ctx.lineTo(plat.x + plat.w - 22, GROUND_Y);
     ctx.stroke();
 
-    // Clean beveled minimalist platform deck with glowing trim & rivets (NO text!)
-    ctx.fillStyle = '#0F172A';
-    ctx.strokeStyle = '#334155';
-    ctx.lineWidth = 2.5;
+    // Base shadow bevel
+    ctx.fillStyle = '#090D16';
     drawRoundedRect(ctx, plat.x, plat.y + 4, plat.w, 20, 9);
     ctx.fill();
-    ctx.stroke();
 
-    ctx.fillStyle = '#1E293B';
-    ctx.strokeStyle = '#090D16';
+    // Main deck body
+    ctx.fillStyle = deckStyle.body;
+    ctx.strokeStyle = theme === 'wc' ? '#0F766E' : '#090D16';
     ctx.lineWidth = 3;
     drawRoundedRect(ctx, plat.x, plat.y, plat.w, 18, 8);
     ctx.fill();
     ctx.stroke();
 
-    // Bright glowing top landing strip
-    const lipColor = plat.y < 360 ? '#FBBF24' : '#38BDF8';
-    ctx.fillStyle = lipColor;
-    drawRoundedRect(ctx, plat.x + 3, plat.y + 1, plat.w - 6, 5.5, 3);
+    // Bright glowing top landing strip (high tier vs low tier accent)
+    ctx.fillStyle = plat.y < 365 ? deckStyle.trimHi : deckStyle.trim;
+    drawRoundedRect(ctx, plat.x + 3, plat.y + 1, plat.w - 6, 6, 3);
     ctx.fill();
 
-    // Metallic corner rivets for polished arcade feel
-    ctx.fillStyle = '#64748B';
-    for (let rx = plat.x + 14; rx <= plat.x + plat.w - 14; rx += 32) {
+    // Distinct thematic micro-details (dashed lane lines / tile grout / equalizer dots / rivets)
+    if (theme === 'traffic' && plat.y > 400) {
+      // Little dark wheels under car/bus roofs!
+      ctx.fillStyle = '#0F172A';
       ctx.beginPath();
-      ctx.arc(rx, plat.y + 12, 2.2, 0, Math.PI * 2);
+      ctx.arc(plat.x + 44, GROUND_Y - 12, 16, 0, Math.PI * 2);
+      ctx.arc(plat.x + plat.w - 44, GROUND_Y - 12, 16, 0, Math.PI * 2);
       ctx.fill();
+      ctx.fillStyle = 'rgba(253, 224, 71, 0.35)';
+      ctx.fillRect(plat.x + 12, plat.y + 22, plat.w - 24, GROUND_Y - plat.y - 34);
+    } else if (theme === 'wc') {
+      ctx.strokeStyle = 'rgba(13, 148, 136, 0.45)';
+      ctx.lineWidth = 2;
+      for (let gx = plat.x + 28; gx < plat.x + plat.w - 16; gx += 28) {
+        ctx.beginPath();
+        ctx.moveTo(gx, plat.y + 6);
+        ctx.lineTo(gx, plat.y + 18);
+        ctx.stroke();
+      }
+    } else if (theme === 'karaoke') {
+      for (let rx = plat.x + 16; rx <= plat.x + plat.w - 16; rx += 26) {
+        const blink = Math.sin(timeSec * 10 + rx * 0.1) > 0;
+        ctx.fillStyle = blink ? '#FDE047' : '#F472B6';
+        ctx.beginPath();
+        ctx.arc(rx, plat.y + 12, 3, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    } else {
+      ctx.fillStyle = '#64748B';
+      for (let rx = plat.x + 14; rx <= plat.x + plat.w - 14; rx += 32) {
+        ctx.beginPath();
+        ctx.arc(rx, plat.y + 12, 2.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
     }
-    ctx.restore();
-  }
-
-  // 2 Corner Spring Bounce Pads (BOING!)
-  for (const pad of BOUNCE_PADS) {
-    const pulse = Math.sin(timeSec * 8) * 2.5;
-    ctx.save();
-    // Spring coil
-    ctx.strokeStyle = '#CBD5E1';
-    ctx.lineWidth = 4;
-    ctx.beginPath();
-    ctx.moveTo(pad.x - 16, GROUND_Y);
-    ctx.lineTo(pad.x + 16, GROUND_Y - 7);
-    ctx.lineTo(pad.x - 16, GROUND_Y - 14 - pulse * 0.5);
-    ctx.stroke();
-
-    // Bright bouncy tire cap
-    ctx.fillStyle = '#FBBF24';
-    ctx.strokeStyle = '#0F172A';
-    ctx.lineWidth = 3;
-    drawRoundedRect(ctx, pad.x - pad.radius + 2, GROUND_Y - 20 - pulse, (pad.radius - 2) * 2, 13, 6);
-    ctx.fill();
-    ctx.stroke();
-
-    ctx.fillStyle = '#7C2D12';
-    ctx.font = '900 12px sans-serif';
-    ctx.textAlign = 'center';
-    ctx.fillText('▲', pad.x, GROUND_Y - 26 - pulse);
     ctx.restore();
   }
 
@@ -2118,6 +2233,7 @@ export function renderMatchFrame(
   const shakeY = Math.cos(timeSec * 57) * shakeMag * 0.7;
   const camOffsetX = camWorldX - ARENA_WIDTH * 0.5;
 
+  const activeTheme: StageTheme = renderOpts?.stageTheme ?? state.stageTheme ?? 'sunset';
   drawStageBackdrop(
     ctx,
     width,
@@ -2126,7 +2242,7 @@ export function renderMatchFrame(
     timeSec,
     state.ultFlashTimer,
     state.ultFlashColor,
-    renderOpts?.stageTheme ?? state.stageTheme ?? 'sunset',
+    activeTheme,
     Boolean(renderOpts?.lowQuality)
   );
 
@@ -2136,7 +2252,7 @@ export function renderMatchFrame(
   ctx.translate(screenCenterX - camWorldX * worldScale, screenGroundY - GROUND_Y * worldScale);
   ctx.scale(worldScale, worldScale);
 
-  drawArenaFloor(ctx, timeSec, state.crowdExcitement ?? 0);
+  drawArenaFloor(ctx, timeSec, state.crowdExcitement ?? 0, activeTheme);
 
   // Render Chaos Items (Trà Sữa / Vé Số / Pin Bosch / Mũ Bảo Hiểm)
   if (state.items && state.items.length > 0) {
@@ -2243,7 +2359,13 @@ export function renderMatchFrame(
         ctx.font = '900 26px "Barlow Condensed", sans-serif';
         ctx.textAlign = 'center';
         const arrow = hz.vx > 0 ? '>>>' : '<<<';
-        ctx.fillText(hz.kind === 'cow_stampede' ? `⚠ BÒ HÚC ${arrow}` : `⚠ LỐP LĂN ${arrow}`, edgeX, GROUND_Y - 88);
+        const warnTxt =
+          hz.kind === 'cow_stampede' ? `⚠ BÒ HÚC ${arrow}` :
+          hz.kind === 'flying_mic' ? `⚠ MICRO HÚ ${arrow}` :
+          hz.kind === 'slip_soap' ? `⚠ XÀ BÔNG ${arrow}` :
+          hz.kind === 'ninjalead_scooter' ? `⚠ XI-NHAN TRÁI RẼ PHẢI ${arrow}` :
+          `⚠ LỐP LĂN ${arrow}`;
+        ctx.fillText(warnTxt, edgeX, GROUND_Y - 88);
       }
     } else if (hz.kind === 'neon_lightning') {
       ctx.strokeStyle = '#38BDF8';
@@ -2272,7 +2394,6 @@ export function renderMatchFrame(
       ctx.ellipse(-10, -8, 12, 9, 0.3, 0, Math.PI * 2);
       ctx.ellipse(16, 4, 10, 7, -0.2, 0, Math.PI * 2);
       ctx.fill();
-      // Cow head + horns
       ctx.fillStyle = '#F8FAFC';
       ctx.beginPath();
       ctx.arc(38, -14, 18, 0, Math.PI * 2);
@@ -2283,6 +2404,56 @@ export function renderMatchFrame(
       ctx.moveTo(30, -29);
       ctx.lineTo(24, -44);
       ctx.lineTo(36, -30);
+      ctx.fill();
+    } else if (hz.kind === 'flying_mic') {
+      ctx.translate(hz.x, GROUND_Y - 62 + Math.sin(timeSec * 14) * 8);
+      ctx.rotate(timeSec * 10);
+      ctx.fillStyle = '#1E293B';
+      ctx.fillRect(-6, -12, 12, 34);
+      ctx.fillStyle = '#F472B6';
+      ctx.strokeStyle = '#FDE047';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(0, -18, 16, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    } else if (hz.kind === 'slip_soap') {
+      ctx.translate(hz.x, GROUND_Y - 18);
+      ctx.fillStyle = '#67E8F9';
+      ctx.strokeStyle = '#FFFFFF';
+      ctx.lineWidth = 3;
+      drawRoundedRect(ctx, -30, -16, 60, 28, 12);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = 'rgba(255,255,255,0.85)';
+      ctx.beginPath();
+      ctx.arc(-36, -18, 9, 0, Math.PI * 2);
+      ctx.arc(-20, -26, 6, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (hz.kind === 'ninjalead_scooter') {
+      ctx.translate(hz.x, GROUND_Y - 30);
+      ctx.scale(hz.vx >= 0 ? 1 : -1, 1);
+      // Wheels
+      ctx.fillStyle = '#0F172A';
+      ctx.beginPath();
+      ctx.arc(-26, 12, 16, 0, Math.PI * 2);
+      ctx.arc(28, 12, 16, 0, Math.PI * 2);
+      ctx.fill();
+      // Scooter body + sun-cover cape silhouette
+      ctx.fillStyle = '#E11D48';
+      drawRoundedRect(ctx, -34, -18, 66, 26, 10);
+      ctx.fill();
+      ctx.fillStyle = '#FDE047';
+      ctx.beginPath();
+      ctx.arc(28, -24, 9, 0, Math.PI * 2); // Blinking blinker!
+      ctx.fill();
+      ctx.fillStyle = '#EC4899';
+      ctx.beginPath();
+      ctx.moveTo(-20, -18);
+      ctx.lineTo(-42, -48);
+      ctx.lineTo(14, -46);
+      ctx.lineTo(10, -18);
+      ctx.closePath();
       ctx.fill();
     } else {
       ctx.translate(hz.x, GROUND_Y - 46);
@@ -2504,30 +2675,47 @@ export function renderTitleIntroFrame(
   timeSec: number,
   lowQuality = false
 ): void {
-  // 5-Act Hollywood Blockbuster Movie Trailer Loop (10.0s) — ALL 10 fighters, ALL 3 stages!
-  const LOOP = 10.0;
-  const CUT1 = 2.0;  // Act 1 -> 2: Mid-Air Clash Freeze + Spider-Verse Impact Flash
-  const CUT2 = 3.6;  // Act 2 -> 3: Chaos Montage (Đạt Mít, Lấy, James Jesp on Pasture!)
-  const CUT3 = 5.3;  // Act 3 -> 4: Comedy Drop (Thụ Nginh TỦM! into Bủ Ngao Tire Face!)
-  const CUT4 = 7.1;  // Act 4 -> 5: Avengers-Style V-Formation Hero Finale!
+  // 6-Act Hollywood Action-Comedy Trailer Loop (11.4s) — ALL 6 maps, ALL 10 fighters!
+  const LOOP = 11.4;
+  const CUT1 = 1.9;  // Act 1 -> 2: Mid-Air Clash Freeze + Spider-Verse Impact Flash
+  const CUT2 = 3.4;  // Act 2 -> 3: Karaoke Disco Chaos (Lầy, James Jesp, O Chán!)
+  const CUT3 = 5.3;  // Act 3 -> 4: Traffic Ninja Lead -> WC Slip Smash-Cut!
+  const CUT4 = 7.1;  // Act 4 -> 5: Thụ Nginh TỦM! TỦM! into Bủ Ngao Tire Face!
+  const CUT5 = 8.9;  // Act 5 -> 6: Avengers V-Formation Finale on Pasture!
 
   const trailerT = timeSec % LOOP;
-  const actIdx = trailerT < CUT1 ? 0 : trailerT < CUT2 ? 1 : trailerT < CUT3 ? 2 : trailerT < CUT4 ? 3 : 4;
-  const actStart = [0, CUT1, CUT2, CUT3, CUT4][actIdx];
-  const actDur = [CUT1, CUT2 - CUT1, CUT3 - CUT2, CUT4 - CUT3, LOOP - CUT4][actIdx];
+  const actIdx =
+    trailerT < CUT1 ? 0 :
+    trailerT < CUT2 ? 1 :
+    trailerT < CUT3 ? 2 :
+    trailerT < CUT4 ? 3 :
+    trailerT < CUT5 ? 4 :
+    5;
+  const actStart = [0, CUT1, CUT2, CUT3, CUT4, CUT5][actIdx];
+  const actDur = [CUT1, CUT2 - CUT1, CUT3 - CUT2, CUT4 - CUT3, CUT5 - CUT4, LOOP - CUT5][actIdx];
   const actP = Math.max(0, Math.min(1, (trailerT - actStart) / actDur));
+  const isWcHalf = actIdx === 3 && actP >= 0.5;
 
-  // Instant zero-cost per-theme backdrop switch via cachedBgMap!
-  const stageTheme: StageTheme = actIdx <= 1 ? 'neon' : actIdx === 2 ? 'pasture' : 'sunset';
+  // Instant zero-cost per-theme backdrop switch across ALL 6 maps via cachedBgMap!
+  const stageTheme: StageTheme =
+    actIdx <= 1 ? 'neon' :
+    actIdx === 2 ? 'karaoke' :
+    actIdx === 3 ? (isWcHalf ? 'wc' : 'traffic') :
+    actIdx === 4 ? 'sunset' :
+    'pasture';
   const stageAccent =
-    actIdx <= 1 ? '#FDE047' : actIdx === 2 ? '#38BDF8' : actIdx === 3 ? '#84CC16' : '#FB923C';
+    actIdx <= 1 ? '#FDE047' :
+    actIdx === 2 ? '#F472B6' :
+    actIdx === 3 ? (isWcHalf ? '#67E8F9' : '#F59E0B') :
+    actIdx === 4 ? '#84CC16' :
+    '#38BDF8';
   drawStageBackdrop(
     ctx,
     width,
     height,
     Math.sin(timeSec * 0.5) * 52,
     timeSec,
-    actIdx === 1 ? 0.6 * (1 - actP * 0.5) : actIdx === 4 ? 0.14 : 0,
+    actIdx === 1 ? 0.6 * (1 - actP * 0.5) : actIdx === 5 ? 0.12 : 0,
     stageAccent,
     stageTheme,
     lowQuality
@@ -2543,9 +2731,13 @@ export function renderTitleIntroFrame(
   // Sweeping cinema volumetric spotlights matched to current act mood
   if (!lowQuality && !isImpactFrame) {
     ctx.save();
-    ctx.globalAlpha = actIdx === 4 ? 0.2 : actIdx <= 1 ? 0.16 : 0.13;
-    const s1 = width * 0.65 + Math.sin(timeSec * 1.1) * width * 0.16;
-    ctx.fillStyle = actIdx === 3 ? '#BEF264' : actIdx <= 1 ? '#F43F5E' : actIdx === 2 ? '#FDE047' : '#38BDF8';
+    ctx.globalAlpha = actIdx === 2 ? 0.24 : actIdx === 5 ? 0.18 : 0.15;
+    const s1 = width * 0.65 + Math.sin(timeSec * (actIdx === 2 ? 2.4 : 1.1)) * width * 0.18;
+    ctx.fillStyle =
+      actIdx === 4 ? '#BEF264' :
+      actIdx === 2 ? '#F472B6' :
+      actIdx <= 1 ? '#F43F5E' :
+      isWcHalf ? '#67E8F9' : '#38BDF8';
     ctx.beginPath();
     ctx.moveTo(width * 0.3, 0);
     ctx.lineTo(width * 0.4, 0);
@@ -2554,8 +2746,8 @@ export function renderTitleIntroFrame(
     ctx.closePath();
     ctx.fill();
 
-    const s2 = width * 0.7 + Math.cos(timeSec * 0.85) * width * 0.15;
-    ctx.fillStyle = actIdx === 4 ? '#FDE047' : '#FBBF24';
+    const s2 = width * 0.7 + Math.cos(timeSec * (actIdx === 2 ? 2.1 : 0.85)) * width * 0.15;
+    ctx.fillStyle = actIdx === 2 ? '#FDE047' : '#FBBF24';
     ctx.beginPath();
     ctx.moveTo(width * 0.9, 0);
     ctx.lineTo(width * 0.98, 0);
@@ -2828,18 +3020,18 @@ export function renderTitleIntroFrame(
       ctx.restore();
     }
   } else if (actIdx === 2) {
-    // ACT 3: Fast-Paced Pasture Chaos Montage — Đạt Mít, Lấy & James Jesp!
+    // ACT 3: Karaoke Disco Madness — Lầy, James Jesp & O Chán quẩy banh nóc!
     const zoom = 1.03 + actP * 0.1;
     ctx.translate(centerX + whipX, groundY);
     ctx.scale(baseScale * zoom, baseScale * zoom);
 
-    // Comic starburst halo behind the trio
+    // Rotating disco starburst behind the trio
     ctx.save();
-    ctx.fillStyle = 'rgba(253, 224, 71, 0.24)';
+    ctx.fillStyle = 'rgba(244, 114, 182, 0.28)';
     ctx.beginPath();
     for (let i = 0; i < 16; i++) {
-      const a = (i * Math.PI * 2) / 16 + timeSec * 1.4;
-      const r = i % 2 === 0 ? 225 : 132;
+      const a = (i * Math.PI * 2) / 16 + timeSec * 1.8;
+      const r = i % 2 === 0 ? 235 : 132;
       const px = Math.cos(a) * r;
       const py = -96 + Math.sin(a) * r;
       if (i === 0) ctx.moveTo(px, py);
@@ -2849,21 +3041,29 @@ export function renderTitleIntroFrame(
     ctx.fill();
     ctx.restore();
 
-    // Ground ellipse
-    ctx.fillStyle = 'rgba(15, 23, 42, 0.5)';
+    // Floating disco notes & confetti
+    if (!lowQuality) {
+      ctx.save();
+      ctx.font = '900 26px sans-serif';
+      ctx.textAlign = 'center';
+      for (let i = 0; i < 7; i++) {
+        const nx = (i - 3) * 58 + Math.sin(timeSec * 5 + i) * 14;
+        const ny = -140 - ((timeSec * 70 + i * 32) % 90);
+        ctx.fillStyle = i % 2 === 0 ? '#FDE047' : '#F472B6';
+        ctx.fillText(i % 2 === 0 ? '♪' : '♫', nx, ny);
+      }
+      ctx.restore();
+    }
+
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.55)';
     ctx.beginPath();
     ctx.ellipse(0, 10, 230, 24, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    // Floating chaos trio — Đạt Mít rushes left, James Jesp blasts right, Lấy dances center!
-    const datX = -128 + Math.sin(actP * Math.PI) * 16;
-    const layY = -12 - Math.abs(Math.sin(timeSec * 8)) * 22;
-    const jamesX = 128 - Math.sin(actP * Math.PI) * 16;
-
     const montage: { id: FighterId; x: number; y: number; rot: number; facing: 1 | -1; action: 'skill1' | 'ult' | 'victory'; scale: number }[] = [
-      { id: 'dat_mit', x: datX, y: -Math.sin(timeSec * 6) * 8, rot: 0.08, facing: 1, action: 'skill1', scale: 0.92 },
-      { id: 'james_jesp', x: jamesX, y: -Math.cos(timeSec * 6) * 8, rot: -0.08, facing: -1, action: 'skill1', scale: 0.92 },
-      { id: 'lay', x: 0, y: layY, rot: Math.sin(timeSec * 7) * 0.07, facing: 1, action: 'ult', scale: 1.02 },
+      { id: 'o_chan', x: -124, y: -Math.abs(Math.sin(timeSec * 8)) * 16, rot: 0.08, facing: 1, action: 'victory', scale: 0.92 },
+      { id: 'james_jesp', x: 124, y: -Math.abs(Math.cos(timeSec * 8)) * 16, rot: -0.08, facing: -1, action: 'skill1', scale: 0.92 },
+      { id: 'lay', x: 0, y: -10 - Math.abs(Math.sin(timeSec * 9)) * 22, rot: Math.sin(timeSec * 8) * 0.1, facing: 1, action: 'ult', scale: 1.04 },
     ];
     for (const m of montage) {
       ctx.save();
@@ -2876,26 +3076,120 @@ export function renderTitleIntroFrame(
       ctx.scale(m.scale, m.scale);
       drawFighterBody(ctx, m.id, {
         facing: m.facing, action: m.action, specialForm: 'none', walkCycle: timeSec * 10, timeSec,
-        hitFlash: false, armor: false, reflect: m.id === 'lay', speedBuff: m.id === 'dat_mit',
-        confuse: false, hypnotized: false, slow: false, squashX: 1.05, squashY: 0.96, actionProgress: 0.45,
+        hitFlash: false, armor: false, reflect: m.id === 'lay', speedBuff: false,
+        confuse: false, hypnotized: false, slow: false, squashX: 1.06, squashY: 0.95, actionProgress: 0.45,
       });
       ctx.restore();
     }
 
-    // Comic speech punch callout
     ctx.save();
     ctx.textAlign = 'center';
-    ctx.translate(0, -196);
+    ctx.translate(0, -198);
     ctx.rotate(-0.04);
     ctx.font = '900 italic 40px "Barlow Condensed", sans-serif';
     ctx.lineWidth = 8;
     ctx.strokeStyle = '#071117';
-    ctx.strokeText('MÔ TÊ? QUẨY LÊN!', 0, 0);
-    ctx.fillStyle = '#38BDF8';
-    ctx.fillText('MÔ TÊ? QUẨY LÊN!', 0, 0);
+    ctx.strokeText('HÁT HƠI KÈO TRÊN!', 0, 0);
+    ctx.fillStyle = '#FDE047';
+    ctx.fillText('HÁT HƠI KÈO TRÊN!', 0, 0);
     ctx.restore();
   } else if (actIdx === 3) {
-    // ACT 4: Iconic Comedy Trailer Drop — Thụ Nginh blasting TỦM! TỦM! into Bủ Ngao Tire Face!
+    // ACT 4: Rapid Comedy Smash-Cut — Traffic Ninja Lead -> WC Slip Soap!
+    ctx.translate(centerX + whipX, groundY);
+    ctx.scale(baseScale * 1.06, baseScale * 1.06);
+
+    if (!isWcHalf) {
+      const subP = actP * 2;
+      const sx = -260 + subP * 520;
+      // Zooming Ninja Lead scooter with yellow blinker!
+      ctx.save();
+      ctx.translate(sx, -28);
+      ctx.fillStyle = '#0F172A';
+      ctx.beginPath();
+      ctx.arc(-26, 12, 16, 0, Math.PI * 2);
+      ctx.arc(28, 12, 16, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#E11D48';
+      drawRoundedRect(ctx, -34, -18, 66, 26, 10);
+      ctx.fill();
+      ctx.fillStyle = '#FDE047';
+      ctx.beginPath();
+      ctx.arc(28, -24, 9, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#EC4899';
+      ctx.beginPath();
+      ctx.moveTo(-20, -18);
+      ctx.lineTo(-42, -48);
+      ctx.lineTo(14, -46);
+      ctx.lineTo(10, -18);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+
+      // Chánh Thọ leaps dramatically above the scooter!
+      ctx.save();
+      ctx.translate(0, -108 - Math.sin(subP * Math.PI) * 34);
+      ctx.rotate(0.14);
+      drawFighterBody(ctx, 'chanh_tho', {
+        facing: 1, action: 'jump', specialForm: 'none', walkCycle: 0, timeSec, hitFlash: false,
+        armor: false, reflect: false, speedBuff: true, confuse: false, hypnotized: false, slow: false,
+        squashX: 0.94, squashY: 1.08, actionProgress: 0.4,
+      });
+      ctx.restore();
+
+      ctx.save();
+      ctx.textAlign = 'center';
+      ctx.font = '900 italic 34px "Barlow Condensed", sans-serif';
+      ctx.lineWidth = 8;
+      ctx.strokeStyle = '#071117';
+      ctx.strokeText('XI-NHAN TRÁI RẼ PHẢI!', 0, -206);
+      ctx.fillStyle = '#FDE047';
+      ctx.fillText('XI-NHAN TRÁI RẼ PHẢI!', 0, -206);
+      ctx.restore();
+    } else {
+      // WC Soap Slip gag — Đạt Mít & Thằn Lằn slipping over floating soap bubbles!
+      for (let i = 0; i < 10; i++) {
+        const bx = (i - 4.5) * 44 + Math.sin(timeSec * 5 + i) * 14;
+        const by = -45 - ((timeSec * 85 + i * 27) % 130);
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.48)';
+        ctx.strokeStyle = '#67E8F9';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(bx, by, 10 + (i % 3) * 5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+      ctx.save();
+      ctx.translate(-86, -8);
+      ctx.rotate(-0.24 + Math.sin(timeSec * 16) * 0.08);
+      drawFighterBody(ctx, 'dat_mit', {
+        facing: 1, action: 'hurt', specialForm: 'grandpa', walkCycle: 0, timeSec, hitFlash: false,
+        armor: false, reflect: false, speedBuff: false, confuse: true, hypnotized: false, slow: false,
+        squashX: 1.08, squashY: 0.92, actionProgress: 0.5,
+      });
+      ctx.restore();
+      ctx.save();
+      ctx.translate(86, -8);
+      ctx.rotate(0.24 - Math.sin(timeSec * 16) * 0.08);
+      drawFighterBody(ctx, 'than_lan', {
+        facing: -1, action: 'hurt', specialForm: 'none', walkCycle: 0, timeSec, hitFlash: false,
+        armor: false, reflect: false, speedBuff: false, confuse: true, hypnotized: false, slow: false,
+        squashX: 1.08, squashY: 0.92, actionProgress: 0.5,
+      });
+      ctx.restore();
+
+      ctx.save();
+      ctx.textAlign = 'center';
+      ctx.font = '900 italic 40px "Barlow Condensed", sans-serif';
+      ctx.lineWidth = 8;
+      ctx.strokeStyle = '#071117';
+      ctx.strokeText('TRƠN QUÁ BA!', 0, -200);
+      ctx.fillStyle = '#67E8F9';
+      ctx.fillText('TRƠN QUÁ BA!', 0, -200);
+      ctx.restore();
+    }
+  } else if (actIdx === 4) {
+    // ACT 5: Iconic Comedy Trailer Drop — Thụ Nginh blasting TỦM! TỦM! into Bủ Ngao Tire Face!
     const breathZoom = 1.06 + Math.sin(timeSec * 1.4) * 0.04;
     ctx.translate(centerX + whipX, groundY);
     ctx.scale(baseScale * breathZoom, baseScale * breathZoom);
@@ -3146,10 +3440,10 @@ export function renderTitleIntroFrame(
   ctx.fillRect(0, barH - 1, width, 1);
   ctx.fillRect(0, height - barH, width, 1);
 
-  // Subtle bottom trailer act indicator dots tucked cleanly inside the letterbox bar
+  // Subtle bottom trailer act indicator dots tucked cleanly inside the letterbox bar (6 acts!)
   const dotY = height - barH * 0.5;
-  for (let i = 0; i < 5; i++) {
-    const dx = width * 0.5 + (i - 2) * 14;
+  for (let i = 0; i < 6; i++) {
+    const dx = width * 0.5 + (i - 2.5) * 14;
     ctx.fillStyle = i === actIdx ? '#FDE047' : 'rgba(255, 255, 255, 0.28)';
     ctx.beginPath();
     ctx.arc(dx, dotY, i === actIdx ? 3.2 : 2.1, 0, Math.PI * 2);

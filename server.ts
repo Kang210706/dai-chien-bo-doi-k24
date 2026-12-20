@@ -36,7 +36,7 @@ interface GameRoom {
   status: 'waiting' | 'selecting' | 'playing' | 'finished';
   teamSize: 1 | 2;
   hpMultiplier: number;
-  stageTheme: 'sunset' | 'neon' | 'pasture';
+  stageTheme: 'sunset' | 'neon' | 'pasture' | 'karaoke' | 'wc' | 'traffic';
   players: (ConnectedPlayer | null)[];
   match: MatchState | null;
   pendingEvents: MatchEvent[];
@@ -371,7 +371,7 @@ async function startServer(): Promise<void> {
 
       if (msg.type === 'set_stage_theme') {
         if (room.status === 'playing') return;
-        const allowed = new Set(['sunset', 'neon', 'pasture']);
+        const allowed = new Set(['sunset', 'neon', 'pasture', 'karaoke', 'wc', 'traffic']);
         if (allowed.has(msg.stageTheme)) {
           room.stageTheme = msg.stageTheme;
           broadcastRoomUpdate(room);

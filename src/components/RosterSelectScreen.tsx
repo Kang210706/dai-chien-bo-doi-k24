@@ -1,4 +1,5 @@
 import { ArrowLeft, CheckCircle2, Play, Shuffle } from 'lucide-react';
+import { ARENA_WIDTH, GROUND_Y, getStagePlatforms } from '../game/engine.ts';
 import { FIGHTER_ROSTER, getFighterSpec } from '../game/roster.ts';
 import type { AiDifficulty, FighterId, GameMode, RoomSnapshot, StageTheme } from '../game/types.ts';
 import { FighterPortraitCanvas } from './FighterPortraitCanvas.tsx';
@@ -359,28 +360,51 @@ export function RosterSelectScreen({
                 </div>
 
                 <div>
-                  <div className="text-[11px] font-bold uppercase tracking-wider text-amber-300 mb-1">
-                    Chọn Map Đấu
+                  <div className="text-[11px] font-bold uppercase tracking-wider text-amber-300 mb-1.5">
+                    Chọn Map Đấu (6 Địa Hình Riêng)
                   </div>
                   <div className="grid grid-cols-3 gap-1.5">
                     {([
-                      { id: 'sunset', label: 'Hoàng Hôn' },
-                      { id: 'neon', label: 'Đêm Neon' },
-                      { id: 'pasture', label: 'Đồng Cỏ' },
-                    ] as const).map((m) => (
-                      <button
-                        key={m.id}
-                        type="button"
-                        onClick={() => onChangeStageTheme(m.id)}
-                        className={`min-h-[32px] rounded-lg text-xs font-extrabold cursor-pointer border ${
-                          stageTheme === m.id
-                            ? 'bg-amber-400 border-amber-100 text-[#1C1917]'
-                            : 'bg-[#09161D] border-slate-700 text-slate-300'
-                        }`}
-                      >
-                        {m.label}
-                      </button>
-                    ))}
+                      { id: 'sunset', label: 'Hoàng Hôn', swatch: 'from-orange-500 to-rose-700', bar: '#FBBF24' },
+                      { id: 'neon', label: 'Đêm Neon', swatch: 'from-indigo-900 to-fuchsia-700', bar: '#38BDF8' },
+                      { id: 'pasture', label: 'Đồng Cỏ', swatch: 'from-sky-400 to-emerald-600', bar: '#86EFAC' },
+                      { id: 'karaoke', label: 'Karaoke', swatch: 'from-fuchsia-700 to-amber-500', bar: '#F472B6' },
+                      { id: 'wc', label: 'WC Trường', swatch: 'from-cyan-700 to-teal-400', bar: '#E0F2FE' },
+                      { id: 'traffic', label: 'Kẹt Xe', swatch: 'from-slate-700 to-amber-600', bar: '#FDE047' },
+                    ] as const).map((m) => {
+                      const plats = getStagePlatforms(m.id);
+                      const selected = stageTheme === m.id;
+                      return (
+                        <button
+                          key={m.id}
+                          type="button"
+                          onClick={() => onChangeStageTheme(m.id)}
+                          className={`p-1.5 rounded-lg text-[10.5px] font-extrabold cursor-pointer border flex flex-col items-center gap-1 transition-colors ${
+                            selected
+                              ? 'bg-amber-400/20 border-amber-300 text-amber-200 ring-1 ring-amber-300/60'
+                              : 'bg-[#09161D] border-slate-700 text-slate-300 hover:border-slate-500'
+                          }`}
+                        >
+                          <div className={`w-full h-7 rounded bg-gradient-to-b ${m.swatch} relative overflow-hidden`}>
+                            <svg viewBox="0 0 100 32" className="w-full h-full block" aria-hidden="true">
+                              <rect x="0" y="29" width="100" height="3" fill="rgba(7,17,23,0.75)" />
+                              {plats.map((p, idx) => (
+                                <rect
+                                  key={idx}
+                                  x={(p.x / ARENA_WIDTH) * 100}
+                                  y={(p.y / GROUND_Y) * 29}
+                                  width={(p.w / ARENA_WIDTH) * 100}
+                                  height="2.6"
+                                  rx="1"
+                                  fill={m.bar}
+                                />
+                              ))}
+                            </svg>
+                          </div>
+                          <span className="truncate max-w-full leading-none">{m.label}</span>
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
 

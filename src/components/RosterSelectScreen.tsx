@@ -1,4 +1,5 @@
-import { ArrowLeft, CheckCircle2, Play, Shuffle } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, Lock, Play, Shuffle } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
 import { ARENA_WIDTH, GROUND_Y, getStagePlatforms } from '../game/engine.ts';
 import { FIGHTER_ROSTER, getFighterSpec } from '../game/roster.ts';
 import type { AiDifficulty, FighterId, GameMode, RoomSnapshot, StageTheme } from '../game/types.ts';
@@ -16,6 +17,15 @@ const ROLE_LABELS: Record<FighterId, string> = {
   o_chan: 'Triệu Hồi · Truy Đuổi',
   lay: 'Phản Đòn · Bất Tử',
 };
+
+const MAPS: { id: StageTheme; label: string; swatch: string; bar: string }[] = [
+  { id: 'sunset', label: 'Hoàng Hôn', swatch: 'from-orange-600 to-rose-800', bar: '#FBBF24' },
+  { id: 'neon', label: 'Đêm Neon', swatch: 'from-indigo-900 to-fuchsia-800', bar: '#38BDF8' },
+  { id: 'pasture', label: 'Đồng Cỏ', swatch: 'from-sky-500 to-emerald-700', bar: '#86EFAC' },
+  { id: 'karaoke', label: 'Karaoke', swatch: 'from-fuchsia-800 to-amber-600', bar: '#F472B6' },
+  { id: 'wc', label: 'WC Trường', swatch: 'from-cyan-700 to-teal-500', bar: '#E0F2FE' },
+  { id: 'traffic', label: 'Kẹt Xe', swatch: 'from-slate-700 to-amber-700', bar: '#FDE047' },
+];
 
 interface RosterSelectScreenProps {
   mode: GameMode;
@@ -46,8 +56,6 @@ export function RosterSelectScreen({
   mode,
   p1Id,
   p2Id,
-  p3Id = 'thu_nginh',
-  p4Id = 'james_jesp',
   activePickSlot,
   onChangePickSlot,
   onSelectFighter,
@@ -66,563 +74,556 @@ export function RosterSelectScreen({
   onSetTeam,
   onStartCustomMatch,
 }: RosterSelectScreenProps) {
-  const isOnline = mode === 'online';
-  const is2v2Local = mode === '2v2';
-  const effectiveSlot = isOnline && onlineSlot !== null ? (onlineSlot % 2 === 0 ? 0 : 1) : activePickSlot;
-  const focusedId = effectiveSlot === 0 ? p1Id : effectiveSlot === 1 ? p2Id : effectiveSlot === 2 ? p3Id : p4Id;
+  const isOnline = mode === 'online' && onlineRoom !== null;
+  const isCustomOnline = isOnline && Boolean(onlineRoom.customMode);
+  const canEditMap = !isOnline || onlineSlot === 0;
+
+  // Local 30s pick phase countdown -> drops to 5s when all sides lock in!
+  const [localTimer, setLocalTimer] = useState(30);
+  const [p1Locked, setP1Locked] = useState(false);
+  const [p2Locked, setP2Locked] = useState(mode === 'ai');
+
+  // Keep P2 auto-locked only in AI mode
+  useEffect(() => {
+    if (!isOnline) {
+      setLocalTimer(30);
+      setP1Locked(false);
+      setP2Locked(mode === 'ai');
+    }
+  }, [isOnline, mode]);
+
+  const localAllLocked = !isOnline && p1Locked && (mode === 'ai' || p2Locked);
+
+  useEffect(() => {
+    if (isOnline) return;
+    if (localAllLocked) {
+      setLocalTimer((prev) => Math.min(prev, 5));
+    }
+  }, [isOnline, localAllLocked]);
+
+  const startRef = useRef(onStartMatch);
+  startRef.current = onStartMatch;
+
+  useEffect(() => {
+    if (isOnline) return;
+    const id = window.setInterval(() => {
+      setLocalTimer((prev) => {
+        if (prev <= 1) {
+          window.clearInterval(id);
+          startRef.current();
+          return 0;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [isOnline]);
+
+  const displayTimer = isOnline ? (onlineRoom.pickTimer ?? 30) : localTimer;
+  const isFinalCountdown = displayTimer <= 5;
+
+  const myPlayer = isOnline && onlineSlot !== null ? onlineRoom.players[onlineSlot] : null;
+  const myTeamLive = myPlayer?.team ?? ((onlineSlot ?? 0) % 2 === 0 ? 0 : 1);
+  const myLocked = isOnline
+    ? Boolean(myPlayer?.ready)
+    : activePickSlot === 1
+      ? p2Locked
+      : p1Locked;
+
+  const focusedId: FighterId = isOnline
+    ? (myPlayer?.fighterId ?? (myTeamLive === 0 ? p1Id : p2Id))
+    : activePickSlot === 1
+      ? p2Id
+      : p1Id;
   const spec = getFighterSpec(focusedId);
 
-  const p1Spec = getFighterSpec(p1Id);
-  const p2Spec = getFighterSpec(p2Id);
-  const p3Spec = getFighterSpec(p3Id);
-  const p4Spec = getFighterSpec(p4Id);
+  const handleLockToggle = () => {
+    if (isOnline) {
+      onToggleReady();
+      return;
+    }
+    if (mode === 'local') {
+      if (activePickSlot === 0) {
+        const next = !p1Locked;
+        setP1Locked(next);
+        if (next && !p2Locked) onChangePickSlot(1);
+      } else {
+        const next = !p2Locked;
+        setP2Locked(next);
+        if (next && !p1Locked) onChangePickSlot(0);
+      }
+      return;
+    }
+    setP1Locked((v) => !v);
+  };
 
-  const myPlayer = isOnline && onlineRoom && onlineSlot !== null ? onlineRoom.players[onlineSlot] : null;
-  const myTeamLive = myPlayer?.team ?? ((onlineSlot ?? 0) % 2 === 0 ? 0 : 1);
-  const myReady = Boolean(myPlayer?.ready);
-  const readyCount = isOnline && onlineRoom ? onlineRoom.players.filter((p) => p?.ready).length : 0;
-  const totalCount =
-    isOnline && onlineRoom
-      ? onlineRoom.customMode
-        ? onlineRoom.players.filter(Boolean).length
-        : (onlineRoom.teamSize ?? 1) * 2
-      : 2;
-  const oppReady = readyCount >= totalCount && totalCount > 0;
+  // Build 5-slot columns matching the LoL Draft screen
+  const blueEntries: { key: string; name: string; sub: string; fighterId: FighterId | null; locked: boolean; isMe: boolean }[] = [];
+  const redEntries: { key: string; name: string; sub: string; fighterId: FighterId | null; locked: boolean; isMe: boolean }[] = [];
+
+  if (isOnline) {
+    const bPlayers = onlineRoom.players.filter((p) => p && (p.team ?? 0) === 0);
+    const rPlayers = onlineRoom.players.filter((p) => p && (p.team ?? 0) === 1);
+    const maxSlots = isCustomOnline ? 5 : 1;
+    for (let i = 0; i < maxSlots; i++) {
+      const bp = bPlayers[i] ?? null;
+      blueEntries.push({
+        key: `b-${i}`,
+        name: bp ? bp.name : 'Trống',
+        sub: bp ? (bp.slot === 0 ? 'Chủ phòng' : `P${bp.slot + 1}`) : 'Chờ người vào...',
+        fighterId: bp ? bp.fighterId : null,
+        locked: Boolean(bp?.ready),
+        isMe: bp !== null && bp.slot === onlineSlot,
+      });
+      const rp = rPlayers[i] ?? null;
+      redEntries.push({
+        key: `r-${i}`,
+        name: rp ? rp.name : 'Trống',
+        sub: rp ? (rp.slot === 0 ? 'Chủ phòng' : `P${rp.slot + 1}`) : 'Chờ người vào...',
+        fighterId: rp ? rp.fighterId : null,
+        locked: Boolean(rp?.ready),
+        isMe: rp !== null && rp.slot === onlineSlot,
+      });
+    }
+  } else {
+    blueEntries.push({
+      key: 'b-0',
+      name: 'P1 (Bạn)',
+      sub: getFighterSpec(p1Id).name,
+      fighterId: p1Id,
+      locked: p1Locked,
+      isMe: activePickSlot === 0,
+    });
+    redEntries.push({
+      key: 'r-0',
+      name: mode === 'ai' ? 'Máy (AI)' : 'Người chơi 2',
+      sub: getFighterSpec(p2Id).name,
+      fighterId: p2Id,
+      locked: mode === 'ai' ? true : p2Locked,
+      isMe: mode === 'local' && activePickSlot === 1,
+    });
+  }
+
+  const totalOnline = isOnline ? onlineRoom.players.filter(Boolean).length : 2;
+  const lockedOnline = isOnline ? onlineRoom.players.filter((p) => p?.ready).length : Number(p1Locked) + Number(mode === 'ai' || p2Locked);
+  const statusSubtitle = isFinalCountdown
+    ? 'Khóa tướng hoàn tất! Chuẩn bị chuyển cảnh vào đấu...'
+    : isOnline
+      ? `Phòng ${onlineRoom.code} · Đã khóa ${lockedOnline}/${totalOnline}${!canEditMap ? ' · Chủ phòng chọn map' : ''}`
+      : mode === 'local'
+        ? activePickSlot === 0 ? 'P1 đang chọn tướng...' : 'P2 đang chọn tướng...'
+        : 'Chọn tướng & map đấu trước khi ra trận!';
 
   return (
-    <div className="fixed inset-0 z-20 flex flex-col bg-[#081319]/98 overflow-hidden">
-      {/* Scrollable main content */}
-      <div className="flex-1 overflow-y-auto overscroll-contain">
-        <div className="w-full max-w-6xl mx-auto px-3.5 sm:px-6 pt-[max(0.85rem,env(safe-area-inset-top))] pb-28 lg:pb-6 flex flex-col gap-4">
-          {/* Top bar */}
-          <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-slate-700/70 pb-3">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <button
-                type="button"
-                onClick={onBack}
-                className="h-10 px-3 rounded-xl bg-[#142732] hover:bg-[#1E3949] text-slate-100 text-xs sm:text-sm font-semibold flex items-center gap-1.5 whitespace-nowrap cursor-pointer shrink-0"
-              >
-                <ArrowLeft className="w-4 h-4" />
-                <span className="hidden sm:inline">Quay lại</span>
-              </button>
-              <div className="min-w-0">
-                <h1 className="font-display text-2xl sm:text-3xl font-extrabold uppercase tracking-wide text-white leading-none truncate">
-                  Chọn Tướng · Đại chiến bố đời K24
-                </h1>
-                <p className="text-[11px] sm:text-sm text-slate-300 mt-0.5 truncate">
-                  {isOnline && onlineRoom
-                    ? onlineRoom.customMode
-                      ? `Phòng Tự Do 5v5: ${onlineRoom.code} · ${onlineRoom.players.filter(Boolean).length}/${onlineRoom.maxPlayers ?? 10} người · Team ${myTeamLive === 0 ? 'Xanh' : 'Đỏ'}`
-                      : `Phòng 1v1: ${onlineRoom.code} · Bạn là P${(onlineSlot ?? 0) + 1} (Team ${myTeamLive === 0 ? 'Xanh' : 'Đỏ'})`
-                    : mode === '2v2'
-                      ? 'Chế độ 2vs2 · Bạn + Đồng Đội AI vs 2 Máy!'
-                      : mode === 'local'
-                        ? '2 Người / 1 Máy · Chọn nhân vật cho P1 và P2'
-                        : 'Đấu Với Máy (AI) · Chọn chiến thần của bạn'}
-                </p>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-2 w-full sm:w-auto justify-between sm:justify-end">
-              {!isOnline && (
-                <div className="flex items-center flex-wrap p-1 rounded-xl bg-[#0D1B23] border border-slate-700 flex-1 sm:flex-none gap-0.5">
-                  <button
-                    type="button"
-                    onClick={() => onChangePickSlot(0)}
-                    className={`flex-1 sm:flex-none px-2.5 py-1.5 rounded-lg text-[11px] font-bold whitespace-nowrap cursor-pointer transition-colors ${
-                      activePickSlot === 0 ? 'bg-[#0284C7] text-white' : 'text-slate-300 hover:text-white'
-                    }`}
-                  >
-                    P1: {p1Spec.name}
-                  </button>
-                  {is2v2Local && (
-                    <button
-                      type="button"
-                      onClick={() => onChangePickSlot(2)}
-                      className={`flex-1 sm:flex-none px-2.5 py-1.5 rounded-lg text-[11px] font-bold whitespace-nowrap cursor-pointer transition-colors ${
-                        activePickSlot === 2 ? 'bg-sky-500 text-white' : 'text-sky-300 hover:text-white'
-                      }`}
-                    >
-                      Đồng đội: {p3Spec.name}
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => onChangePickSlot(1)}
-                    className={`flex-1 sm:flex-none px-2.5 py-1.5 rounded-lg text-[11px] font-bold whitespace-nowrap cursor-pointer transition-colors ${
-                      activePickSlot === 1 ? 'bg-[#E11D48] text-white' : 'text-slate-300 hover:text-white'
-                    }`}
-                  >
-                    {mode === 'ai' ? 'Máy' : is2v2Local ? 'Địch 1' : 'P2'}: {p2Spec.name}
-                  </button>
-                  {is2v2Local && (
-                    <button
-                      type="button"
-                      onClick={() => onChangePickSlot(3)}
-                      className={`flex-1 sm:flex-none px-2.5 py-1.5 rounded-lg text-[11px] font-bold whitespace-nowrap cursor-pointer transition-colors ${
-                        activePickSlot === 3 ? 'bg-rose-500 text-white' : 'text-rose-300 hover:text-white'
-                      }`}
-                    >
-                      Địch 2: {p4Spec.name}
-                    </button>
-                  )}
-                </div>
-              )}
-
-              {!isOnline && (
-                <button
-                  type="button"
-                  onClick={onRandomize}
-                  aria-label="Chọn ngẫu nhiên nhân vật"
-                  className="h-10 px-3 rounded-xl bg-[#142732] hover:bg-[#1E3949] text-slate-200 text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap cursor-pointer shrink-0"
-                >
-                  <Shuffle className="w-4 h-4" />
-                  <span className="hidden sm:inline">Ngẫu nhiên</span>
-                </button>
-              )}
+    <div
+      className="fixed inset-0 z-20 flex flex-col overflow-hidden text-slate-100"
+      style={{
+        background: 'radial-gradient(circle at 50% 34%, #0d3340 0%, #061820 55%, #030c12 100%)',
+      }}
+    >
+      {/* Top Hextech Pick Phase Banner + Giant Countdown Numeral */}
+      <header className="shrink-0 border-b border-[#C8AA6E]/35 bg-[#041016]/90 px-3 sm:px-6 pt-[max(0.5rem,env(safe-area-inset-top))] pb-2">
+        <div className="w-full max-w-6xl mx-auto flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <button
+              type="button"
+              onClick={onBack}
+              className="h-9 px-2.5 rounded-lg bg-[#0D222C] hover:bg-[#153544] border border-[#3E9E98]/40 text-slate-100 text-xs font-semibold flex items-center gap-1 cursor-pointer shrink-0"
+            >
+              <ArrowLeft className="w-4 h-4" />
+              <span className="hidden sm:inline">Thoát</span>
+            </button>
+            <div className="hidden sm:block text-[11px] font-bold uppercase tracking-widest text-[#C8AA6E] truncate">
+              {isCustomOnline ? 'PHÒNG TỰ DO 5V5' : isOnline ? 'SOLO ONLINE 1V1' : mode === 'local' ? '2 NGƯỜI / 1 MÁY' : 'ĐẤU VỚI MÁY (AI)'}
             </div>
           </div>
 
-          {/* Main 2-column selection area */}
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5 items-start">
-            {/* Left: 10 Fighters Grid (clean cards without height/gender) */}
-            <div className="lg:col-span-7">
-              <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 sm:gap-2.5">
-                {FIGHTER_ROSTER.map((fighter) => {
-                  const isP1 = p1Id === fighter.id;
-                  const isP2 = p2Id === fighter.id;
-                  const isFocused = focusedId === fighter.id;
+          <div className="text-center min-w-0 flex-1">
+            <div className={`font-display text-lg sm:text-2xl font-extrabold uppercase tracking-wider leading-none ${isFinalCountdown ? 'text-amber-300' : 'text-[#F0E6D2]'}`}>
+              {isFinalCountdown ? 'SẴN SÀNG XUẤT TRẬN!' : 'CHỌN TƯỚNG & MAP ĐẤU'}
+            </div>
+            <div className="text-[10px] sm:text-xs text-[#79C7C2] truncate mt-0.5">{statusSubtitle}</div>
+          </div>
 
+          <div className="flex items-center gap-2 shrink-0">
+            <div
+              data-testid="pick-timer"
+              className={`font-display text-4xl sm:text-5xl font-black italic leading-none tabular-nums min-w-[46px] text-center ${
+                isFinalCountdown ? 'text-rose-400' : 'text-amber-400'
+              }`}
+            >
+              {displayTimer}
+            </div>
+            {!isOnline && (
+              <button
+                type="button"
+                onClick={onRandomize}
+                aria-label="Chọn ngẫu nhiên"
+                className="h-9 w-9 rounded-lg bg-[#0D222C] hover:bg-[#153544] border border-[#C8AA6E]/40 text-amber-300 flex items-center justify-center cursor-pointer"
+              >
+                <Shuffle className="w-4 h-4" />
+              </button>
+            )}
+          </div>
+        </div>
+      </header>
+
+      {/* Main LoL-Style 3-Column Draft Area */}
+      <div className="flex-1 overflow-y-auto overscroll-contain">
+        <div className="w-full max-w-6xl mx-auto px-3 sm:px-5 pt-3 pb-28 lg:pb-5 grid grid-cols-1 lg:grid-cols-[232px_minmax(0,1fr)_248px] gap-3 sm:gap-4 items-start">
+          {/* LEFT COLUMN: Team Xanh (up to 5 slots!) */}
+          <aside className="order-2 lg:order-1 space-y-1.5">
+            <div className="flex items-center justify-between px-1">
+              <span className="text-[11px] font-extrabold uppercase tracking-wider text-sky-300">
+                Team Xanh ({blueEntries.filter((e) => e.fighterId).length}/{isCustomOnline ? 5 : 1})
+              </span>
+              {isCustomOnline && (
+                <button
+                  type="button"
+                  onClick={() => onSetTeam?.(0)}
+                  className={`px-2 py-0.5 rounded text-[10px] font-extrabold border cursor-pointer ${
+                    myTeamLive === 0
+                      ? 'bg-sky-600 border-sky-200 text-white'
+                      : 'bg-[#091A22] border-sky-500/40 text-sky-300'
+                  }`}
+                >
+                  {myTeamLive === 0 ? 'Đang ở đây' : 'Vào Xanh'}
+                </button>
+              )}
+              {mode === 'local' && (
+                <button
+                  type="button"
+                  onClick={() => onChangePickSlot(0)}
+                  className={`px-2 py-0.5 rounded text-[10px] font-extrabold border cursor-pointer ${
+                    activePickSlot === 0 ? 'bg-sky-600 border-sky-200 text-white' : 'bg-[#091A22] border-slate-700 text-slate-300'
+                  }`}
+                >
+                  Chọn P1
+                </button>
+              )}
+            </div>
+            <div className="grid grid-cols-2 lg:grid-cols-1 gap-1.5">
+              {blueEntries.map((entry) => (
+                <div
+                  key={entry.key}
+                  className={`flex items-center gap-2 p-1.5 rounded-xl border ${
+                    entry.isMe
+                      ? 'bg-sky-900/55 border-[#C8AA6E]'
+                      : 'bg-[#061820]/85 border-sky-500/25'
+                  }`}
+                >
+                  <div className="relative w-11 h-11 rounded-full overflow-hidden border-2 border-sky-400/80 bg-[#041016] shrink-0">
+                    {entry.fighterId ? (
+                      <FighterPortraitCanvas fighterId={entry.fighterId} width={64} height={64} />
+                    ) : (
+                      <div className="w-full h-full flex items-center justify-center text-[10px] text-slate-500 font-bold">?</div>
+                    )}
+                    {entry.locked && (
+                      <span className="absolute -bottom-0.5 -right-0.5 w-4 h-4 rounded-full bg-amber-400 text-[#071117] flex items-center justify-center border border-[#071117]">
+                        <Lock className="w-2.5 h-2.5" />
+                      </span>
+                    )}
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className={`text-xs font-extrabold truncate ${entry.fighterId ? 'text-[#F0E6D2]' : 'text-slate-500'}`}>
+                      {entry.name}
+                    </div>
+                    <div className="text-[10px] text-sky-300/85 truncate">{entry.sub}</div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </aside>
+
+          {/* CENTER: Iconic Gold-Rimmed Circular Hero Spotlight + Lock In + 10-Fighter Grid */}
+          <section className="order-1 lg:order-2 flex flex-col items-center gap-3">
+            {/* Hero Name above ring */}
+            <div className="text-center">
+              <div className="font-display text-3xl sm:text-4xl font-extrabold italic uppercase tracking-wide text-[#F0E6D2] leading-none">
+                {spec.name}
+              </div>
+              <span
+                className="inline-block mt-1 px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider text-[#071117]"
+                style={{ backgroundColor: spec.accentColor }}
+              >
+                {ROLE_LABELS[spec.id]}
+              </span>
+            </div>
+
+            {/* Giant Circular Gold-Rimmed Spotlight Ring (ONLY animated canvas on the screen!) */}
+            <div className="relative p-1.5 rounded-full border-[3px] border-[#C8AA6E] bg-[#041016]">
+              <div
+                className="w-36 h-36 sm:w-44 sm:h-44 rounded-full overflow-hidden border-2 bg-[#071A24]"
+                style={{ borderColor: spec.accentColor }}
+              >
+                <FighterPortraitCanvas fighterId={spec.id} width={160} height={160} animated />
+              </div>
+              {myLocked && (
+                <div className="absolute -bottom-2 left-1/2 -translate-x-1/2 px-2.5 py-0.5 rounded-full bg-emerald-500 border border-emerald-200 text-[#052e16] text-[10px] font-extrabold uppercase whitespace-nowrap flex items-center gap-1">
+                  <Lock className="w-3 h-3" /> Đã khóa
+                </div>
+              )}
+            </div>
+
+            {/* Compact 4-Skill Badges (no verbose prose / no height or gender) */}
+            <div className="grid grid-cols-4 gap-1.5 w-full max-w-md">
+              {[
+                { key: 'J', label: spec.normalAttackName, cls: 'border-slate-600 text-slate-200' },
+                { key: 'K', label: spec.skill1.shortName, cls: 'border-amber-500/60 text-amber-200' },
+                { key: 'L', label: spec.skill2.shortName, cls: 'border-teal-500/60 text-teal-200' },
+                { key: 'U', label: spec.ultimate.shortName, cls: 'border-rose-500/70 text-rose-200' },
+              ].map((sk) => (
+                <div key={sk.key} className={`rounded-lg bg-[#05161E] border px-1.5 py-1 text-center ${sk.cls}`}>
+                  <div className="text-[9px] font-mono-tabular font-bold opacity-80">[{sk.key}]</div>
+                  <div className="text-[10px] font-extrabold truncate">{sk.label}</div>
+                </div>
+              ))}
+            </div>
+
+            {/* Desktop Lock-In / Host Force-Start Buttons */}
+            <div className="hidden lg:flex items-center gap-2 w-full max-w-sm">
+              <button
+                type="button"
+                data-start="true"
+                onClick={handleLockToggle}
+                className={`flex-1 min-h-[46px] px-5 py-2.5 rounded-xl font-extrabold text-base uppercase tracking-wide flex items-center justify-center gap-2 cursor-pointer border-2 ${
+                  myLocked
+                    ? 'bg-emerald-600 border-emerald-300 text-white'
+                    : 'bg-[#C8AA6E] hover:bg-[#D8BD85] border-[#F0E6D2] text-[#071117]'
+                }`}
+              >
+                {myLocked ? <CheckCircle2 className="w-5 h-5" /> : <Lock className="w-5 h-5" />}
+                <span>{myLocked ? 'Đã Khóa Tướng' : 'Khóa Tướng!'}</span>
+              </button>
+              {isCustomOnline && onlineSlot === 0 && onStartCustomMatch && (
+                <button
+                  type="button"
+                  onClick={onStartCustomMatch}
+                  className="min-h-[46px] px-4 rounded-xl bg-fuchsia-600 hover:bg-fuchsia-500 border-2 border-fuchsia-300 text-white font-extrabold text-sm flex items-center gap-1.5 cursor-pointer shrink-0"
+                >
+                  <Play className="w-4 h-4 fill-current" />
+                  <span>Chơi Luôn</span>
+                </button>
+              )}
+            </div>
+
+            {/* Clean 10-Champion Pick Grid (static dpr=1 portraits!) */}
+            <div className="w-full max-w-lg rounded-xl bg-[#041016]/80 border border-[#C8AA6E]/30 p-2">
+              <div className="grid grid-cols-5 gap-1.5">
+                {FIGHTER_ROSTER.map((f) => {
+                  const selected = focusedId === f.id;
                   return (
                     <button
-                      key={fighter.id}
+                      key={f.id}
                       type="button"
-                      onClick={() => onSelectFighter(fighter.id)}
-                      aria-pressed={isFocused}
-                      className={`group relative rounded-xl p-2 text-left transition-all cursor-pointer border-2 active:scale-[0.97] ${
-                        isFocused
-                          ? 'bg-[#17303D] border-[#67C7C0] shadow-lg shadow-teal-950/50'
-                          : 'bg-[#0E1E26] border-slate-700/70 hover:border-slate-500'
+                      onClick={() => onSelectFighter(f.id)}
+                      className={`group p-1 rounded-lg border flex flex-col items-center gap-0.5 cursor-pointer ${
+                        selected
+                          ? 'bg-[#C8AA6E]/20 border-[#C8AA6E]'
+                          : 'bg-[#081A22] border-slate-700/80 hover:border-[#3E9E98]'
                       }`}
                     >
-                      <div className="w-full aspect-square rounded-lg overflow-hidden bg-[#09141A] mb-1.5 relative">
-                        <FighterPortraitCanvas fighterId={fighter.id} width={140} height={140} />
-                        {(isP1 || isP2) && (
-                          <div className="absolute top-1 left-1 flex items-center gap-1">
-                            {isP1 && (
-                              <span className="px-1.5 py-0.5 rounded bg-[#0284C7] text-[10px] font-extrabold text-white shadow">
-                                P1
-                              </span>
-                            )}
-                            {isP2 && (
-                              <span className="px-1.5 py-0.5 rounded bg-[#E11D48] text-[10px] font-extrabold text-white shadow">
-                                {mode === 'ai' ? 'AI' : 'P2'}
-                              </span>
-                            )}
-                          </div>
-                        )}
+                      <div className="w-11 h-11 sm:w-12 sm:h-12 rounded-full overflow-hidden border border-slate-600 bg-[#041016]">
+                        <FighterPortraitCanvas fighterId={f.id} width={64} height={64} />
                       </div>
-                      <div className="font-display text-lg font-bold text-white leading-tight truncate">
-                        {fighter.name}
-                      </div>
-                      <div
-                        className="h-1 w-8 rounded-full mt-1"
-                        style={{ backgroundColor: fighter.accentColor }}
-                      />
+                      <span className="text-[9.5px] sm:text-[10.5px] font-bold text-slate-200 truncate max-w-full leading-tight">
+                        {f.name}
+                      </span>
                     </button>
                   );
                 })}
               </div>
             </div>
+          </section>
 
-            {/* Right: Dramatic Arcade VS Duel Showcase & Skill Breakdown */}
-            <div className="lg:col-span-5 rounded-2xl bg-[#0E1E26] border border-[#3E9E98]/45 p-4 sm:p-5 flex flex-col gap-3.5 shadow-xl">
-              {/* Live VS Face-Off Banner (both fighters animated & facing each other!) */}
-              <div className="relative rounded-xl bg-gradient-to-r from-sky-950/90 via-[#0B161B] to-rose-950/90 border border-slate-700/80 p-2 flex items-center justify-between overflow-hidden">
-                <div className="flex items-center gap-2 min-w-0">
-                  <div className="w-12 h-12 rounded-lg overflow-hidden border-2 border-sky-400 bg-[#09141A] shrink-0">
-                    <FighterPortraitCanvas fighterId={p1Id} width={80} height={80} />
-                  </div>
-                  <div className="min-w-0">
-                    <div className="text-[9px] font-extrabold uppercase tracking-wider text-sky-300">P1</div>
-                    <div className="font-display text-lg font-extrabold text-white truncate leading-none">{p1Spec.name}</div>
-                  </div>
-                </div>
-                <div className="font-display text-2xl font-black italic text-amber-400 px-2 shrink-0">VS</div>
-                <div className="flex items-center gap-2 min-w-0 flex-row-reverse text-right">
-                  <div className="w-12 h-12 rounded-lg overflow-hidden border-2 border-rose-400 bg-[#09141A] shrink-0 scale-x-[-1]">
-                    <FighterPortraitCanvas fighterId={p2Id} width={80} height={80} />
-                  </div>
-                  <div className="min-w-0">
-                    <div className="text-[9px] font-extrabold uppercase tracking-wider text-rose-300">{mode === 'ai' ? 'AI' : 'P2'}</div>
-                    <div className="font-display text-lg font-extrabold text-white truncate leading-none">{p2Spec.name}</div>
-                  </div>
-                </div>
+          {/* RIGHT COLUMN: Team Đỏ (up to 5 slots!) + Minimap Map Picker (Host Only!) */}
+          <aside className="order-3 space-y-3">
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between px-1">
+                {isCustomOnline ? (
+                  <button
+                    type="button"
+                    onClick={() => onSetTeam?.(1)}
+                    className={`px-2 py-0.5 rounded text-[10px] font-extrabold border cursor-pointer ${
+                      myTeamLive === 1
+                        ? 'bg-rose-600 border-rose-200 text-white'
+                        : 'bg-[#091A22] border-rose-500/40 text-rose-300'
+                    }`}
+                  >
+                    {myTeamLive === 1 ? 'Đang ở đây' : 'Vào Đỏ'}
+                  </button>
+                ) : mode === 'local' ? (
+                  <button
+                    type="button"
+                    onClick={() => onChangePickSlot(1)}
+                    className={`px-2 py-0.5 rounded text-[10px] font-extrabold border cursor-pointer ${
+                      activePickSlot === 1 ? 'bg-rose-600 border-rose-200 text-white' : 'bg-[#091A22] border-slate-700 text-slate-300'
+                    }`}
+                  >
+                    Chọn P2
+                  </button>
+                ) : <span />}
+                <span className="text-[11px] font-extrabold uppercase tracking-wider text-rose-300">
+                  Team Đỏ ({redEntries.filter((e) => e.fighterId).length}/{isCustomOnline ? 5 : 1})
+                </span>
               </div>
+              <div className="grid grid-cols-2 lg:grid-cols-1 gap-1.5">
+                {redEntries.map((entry) => (
+                  <div
+                    key={entry.key}
+                    className={`flex items-center flex-row-reverse text-right gap-2 p-1.5 rounded-xl border ${
+                      entry.isMe
+                        ? 'bg-rose-900/55 border-[#C8AA6E]'
+                        : 'bg-[#061820]/85 border-rose-500/25'
+                    }`}
+                  >
+                    <div className="relative w-11 h-11 rounded-full overflow-hidden border-2 border-rose-400/80 bg-[#041016] shrink-0 scale-x-[-1]">
+                      {entry.fighterId ? (
+                        <FighterPortraitCanvas fighterId={entry.fighterId} width={64} height={64} />
+                      ) : (
+                        <div className="w-full h-full flex items-center justify-center text-[10px] text-slate-500 font-bold scale-x-[-1]">?</div>
+                      )}
+                      {entry.locked && (
+                        <span className="absolute -bottom-0.5 -left-0.5 w-4 h-4 rounded-full bg-amber-400 text-[#071117] flex items-center justify-center border border-[#071117]">
+                          <Lock className="w-2.5 h-2.5" />
+                        </span>
+                      )}
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className={`text-xs font-extrabold truncate ${entry.fighterId ? 'text-[#F0E6D2]' : 'text-slate-500'}`}>
+                        {entry.name}
+                      </div>
+                      <div className="text-[10px] text-rose-300/85 truncate">{entry.sub}</div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
 
-              <div className="flex items-center gap-3.5">
-                <div
-                  className="w-24 h-24 sm:w-32 sm:h-32 rounded-xl overflow-hidden border-2 bg-[#09141A] shrink-0 shadow-lg"
-                  style={{ borderColor: spec.accentColor }}
-                >
-                  <FighterPortraitCanvas fighterId={spec.id} width={160} height={160} animated />
-                </div>
-                <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-1.5 mb-0.5">
-                    <span
-                      className="px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider text-[#071117]"
-                      style={{ backgroundColor: spec.accentColor }}
+            {/* LoL-Style Minimap Map Picker (Host Only in Online!) */}
+            <div className="rounded-xl bg-[#041016]/90 border border-[#C8AA6E]/35 p-2.5 space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#C8AA6E]">
+                  Bản Đồ (6 Địa Hình)
+                </span>
+                {!canEditMap && (
+                  <span className="text-[9px] text-amber-300 font-bold flex items-center gap-0.5">
+                    <Lock className="w-2.5 h-2.5" /> Chủ phòng
+                  </span>
+                )}
+              </div>
+              <div className="grid grid-cols-3 lg:grid-cols-2 gap-1.5">
+                {MAPS.map((m) => {
+                  const plats = getStagePlatforms(m.id);
+                  const selected = stageTheme === m.id;
+                  return (
+                    <button
+                      key={m.id}
+                      type="button"
+                      disabled={!canEditMap}
+                      onClick={() => onChangeStageTheme(m.id)}
+                      className={`p-1 rounded-lg border flex flex-col items-center gap-0.5 ${
+                        selected
+                          ? 'bg-amber-400/20 border-amber-300 text-amber-200'
+                          : 'bg-[#081A22] border-slate-700 text-slate-300'
+                      } ${canEditMap ? 'cursor-pointer hover:border-amber-200' : 'opacity-70 cursor-not-allowed'}`}
                     >
-                      {ROLE_LABELS[spec.id]}
-                    </span>
-                  </div>
-                  <div className="text-[11px] font-bold uppercase tracking-wider text-[#67C7C0]">
-                    {spec.nickname}
-                  </div>
-                  <h2 className="font-display text-3xl font-extrabold text-white leading-tight">
-                    {spec.name}
-                  </h2>
-                  <div className="mt-1.5 space-y-1 max-w-[230px]">
-                    <div className="flex items-center gap-2 text-[10px] font-bold">
-                      <span className="w-10 text-emerald-300">MÁU</span>
-                      <div className="flex-1 h-1.5 rounded-full bg-slate-800 overflow-hidden">
-                        <div className="h-full bg-emerald-400 rounded-full" style={{ width: `${Math.min(100, ((spec.maxHp - 85) / 40) * 100)}%` }} />
+                      <div className={`w-full h-6 rounded bg-gradient-to-b ${m.swatch} overflow-hidden`}>
+                        <svg viewBox="0 0 100 32" className="w-full h-full block" aria-hidden="true">
+                          <rect x="0" y="29" width="100" height="3" fill="rgba(7,17,23,0.75)" />
+                          {plats.map((p, idx) => (
+                            <rect
+                              key={idx}
+                              x={(p.x / ARENA_WIDTH) * 100}
+                              y={(p.y / GROUND_Y) * 29}
+                              width={(p.w / ARENA_WIDTH) * 100}
+                              height="2.8"
+                              rx="1"
+                              fill={m.bar}
+                            />
+                          ))}
+                        </svg>
                       </div>
-                      <span className="w-7 text-right font-mono-tabular text-slate-300">{spec.maxHp}</span>
-                    </div>
-                    <div className="flex items-center gap-2 text-[10px] font-bold">
-                      <span className="w-10 text-sky-300">TỐC</span>
-                      <div className="flex-1 h-1.5 rounded-full bg-slate-800 overflow-hidden">
-                        <div className="h-full bg-sky-400 rounded-full" style={{ width: `${Math.min(100, ((spec.moveSpeed - 280) / 150) * 100)}%` }} />
-                      </div>
-                      <span className="w-7 text-right font-mono-tabular text-slate-300">{spec.moveSpeed}</span>
-                    </div>
-                    <div className="flex items-center gap-2 text-[10px] font-bold">
-                      <span className="w-10 text-amber-300">CÔNG</span>
-                      <div className="flex-1 h-1.5 rounded-full bg-slate-800 overflow-hidden">
-                        <div className="h-full bg-amber-400 rounded-full" style={{ width: `${Math.min(100, (spec.attackDamage / 11) * 100)}%` }} />
-                      </div>
-                      <span className="w-7 text-right font-mono-tabular text-slate-300">{spec.attackDamage}+</span>
-                    </div>
-                  </div>
-                  <p className="text-xs text-slate-300 mt-1.5 leading-relaxed">{spec.tagline}</p>
-                </div>
+                      <span className="text-[9.5px] font-bold truncate max-w-full leading-tight">{m.label}</span>
+                    </button>
+                  );
+                })}
               </div>
 
-              {/* Skill list */}
-              <div className="space-y-2 border-t border-slate-700/70 pt-3">
-                <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                  Bộ Chiêu Thức Độc Quyền
+              {/* Compact HP tankiness & AI Difficulty */}
+              <div className="pt-1 border-t border-slate-700/70 space-y-1.5">
+                <div className="grid grid-cols-5 gap-1">
+                  {[1, 1.5, 2, 3, 5].map((v) => (
+                    <button
+                      key={v}
+                      type="button"
+                      disabled={!canEditMap}
+                      onClick={() => onChangeHpMultiplier(v)}
+                      className={`h-6 rounded text-[9.5px] font-extrabold border ${
+                        hpMultiplier === v
+                          ? 'bg-emerald-500 border-emerald-200 text-[#052e16]'
+                          : 'bg-[#081A22] border-slate-700 text-slate-300'
+                      } ${canEditMap ? 'cursor-pointer' : 'opacity-65 cursor-not-allowed'}`}
+                    >
+                      x{v}
+                    </button>
+                  ))}
                 </div>
-
-                <div className="rounded-xl bg-[#09161D] p-2.5 border border-slate-800">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-bold text-sky-300">[J] Combo 3 Đòn · {spec.normalAttackName}</span>
-                    <span className="text-[11px] font-mono-tabular text-slate-400">ST {spec.attackDamage}+</span>
-                  </div>
-                </div>
-
-                <div className="rounded-xl bg-[#09161D] p-2.5 border border-slate-800">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-bold text-amber-300">[K] Chiêu 1 · {spec.skill1.name}</span>
-                    <span className="text-[11px] font-mono-tabular text-slate-400">{spec.skill1.cooldown}s</span>
-                  </div>
-                  <p className="text-xs text-slate-300 mt-1">{spec.skill1.description}</p>
-                </div>
-
-                <div className="rounded-xl bg-[#09161D] p-2.5 border border-slate-800">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-bold text-emerald-300">[L] Chiêu 2 · {spec.skill2.name}</span>
-                    <span className="text-[11px] font-mono-tabular text-slate-400">{spec.skill2.cooldown}s</span>
-                  </div>
-                  <p className="text-xs text-slate-300 mt-1">{spec.skill2.description}</p>
-                </div>
-
-                <div className="rounded-xl bg-[#1A1018] p-2.5 border border-rose-500/45">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-bold text-rose-300">[U] Tuyệt Kỹ · {spec.ultimate.name}</span>
-                    <span className="text-[11px] font-mono-tabular text-rose-300">100% Nộ</span>
-                  </div>
-                  <p className="text-xs text-slate-200 mt-1">{spec.ultimate.description}</p>
-                </div>
-              </div>
-
-              {/* HP, Stage Map & AI Difficulty Selectors */}
-              <div className="border-t border-slate-700/70 pt-3 space-y-2.5">
-                <div>
-                  <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-emerald-300 mb-1">
-                    <span>Độ Trâu Bò (Thanh Máu)</span>
-                    <span className="font-mono-tabular text-white">x{hpMultiplier} HP</span>
-                  </div>
-                  <div className="grid grid-cols-5 gap-1.5">
-                    {[{ v: 1, label: 'x1' }, { v: 1.5, label: 'x1.5' }, { v: 2, label: 'x2' }, { v: 3, label: 'x3' }, { v: 5, label: 'x5' }].map((opt) => (
+                {mode === 'ai' && (
+                  <div className="grid grid-cols-3 gap-1">
+                    {([
+                      { id: 'easy', label: 'Dễ' },
+                      { id: 'normal', label: 'Vừa' },
+                      { id: 'hard', label: 'Ác Quỷ' },
+                    ] as const).map((d) => (
                       <button
-                        key={opt.v}
+                        key={d.id}
                         type="button"
-                        onClick={() => onChangeHpMultiplier(opt.v)}
-                        className={`min-h-[32px] rounded-lg text-xs font-extrabold transition-all cursor-pointer border ${
-                          hpMultiplier === opt.v
-                            ? 'bg-emerald-500 border-emerald-200 text-[#052e16]'
-                            : 'bg-[#09161D] border-slate-700 text-slate-300'
+                        onClick={() => onChangeAiDifficulty(d.id)}
+                        className={`h-6 rounded text-[9.5px] font-extrabold border cursor-pointer ${
+                          aiDifficulty === d.id
+                            ? 'bg-rose-600 border-rose-200 text-white'
+                            : 'bg-[#081A22] border-slate-700 text-slate-300'
                         }`}
                       >
-                        {opt.label}
+                        {d.label}
                       </button>
                     ))}
                   </div>
-                </div>
-
-                <div>
-                  <div className="text-[11px] font-bold uppercase tracking-wider text-amber-300 mb-1.5">
-                    Chọn Map Đấu (6 Địa Hình Riêng)
-                  </div>
-                  <div className="grid grid-cols-3 gap-1.5">
-                    {([
-                      { id: 'sunset', label: 'Hoàng Hôn', swatch: 'from-orange-500 to-rose-700', bar: '#FBBF24' },
-                      { id: 'neon', label: 'Đêm Neon', swatch: 'from-indigo-900 to-fuchsia-700', bar: '#38BDF8' },
-                      { id: 'pasture', label: 'Đồng Cỏ', swatch: 'from-sky-400 to-emerald-600', bar: '#86EFAC' },
-                      { id: 'karaoke', label: 'Karaoke', swatch: 'from-fuchsia-700 to-amber-500', bar: '#F472B6' },
-                      { id: 'wc', label: 'WC Trường', swatch: 'from-cyan-700 to-teal-400', bar: '#E0F2FE' },
-                      { id: 'traffic', label: 'Kẹt Xe', swatch: 'from-slate-700 to-amber-600', bar: '#FDE047' },
-                    ] as const).map((m) => {
-                      const plats = getStagePlatforms(m.id);
-                      const selected = stageTheme === m.id;
-                      return (
-                        <button
-                          key={m.id}
-                          type="button"
-                          onClick={() => onChangeStageTheme(m.id)}
-                          className={`p-1.5 rounded-lg text-[10.5px] font-extrabold cursor-pointer border flex flex-col items-center gap-1 transition-colors ${
-                            selected
-                              ? 'bg-amber-400/20 border-amber-300 text-amber-200 ring-1 ring-amber-300/60'
-                              : 'bg-[#09161D] border-slate-700 text-slate-300 hover:border-slate-500'
-                          }`}
-                        >
-                          <div className={`w-full h-7 rounded bg-gradient-to-b ${m.swatch} relative overflow-hidden`}>
-                            <svg viewBox="0 0 100 32" className="w-full h-full block" aria-hidden="true">
-                              <rect x="0" y="29" width="100" height="3" fill="rgba(7,17,23,0.75)" />
-                              {plats.map((p, idx) => (
-                                <rect
-                                  key={idx}
-                                  x={(p.x / ARENA_WIDTH) * 100}
-                                  y={(p.y / GROUND_Y) * 29}
-                                  width={(p.w / ARENA_WIDTH) * 100}
-                                  height="2.6"
-                                  rx="1"
-                                  fill={m.bar}
-                                />
-                              ))}
-                            </svg>
-                          </div>
-                          <span className="truncate max-w-full leading-none">{m.label}</span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                {(mode === 'ai' || mode === '2v2') && (
-                  <div>
-                    <div className="text-[11px] font-bold uppercase tracking-wider text-rose-300 mb-1">
-                      Độ Khó Máy (AI)
-                    </div>
-                    <div className="grid grid-cols-3 gap-1.5">
-                      {([
-                        { id: 'easy', label: 'Dễ' },
-                        { id: 'normal', label: 'Vừa' },
-                        { id: 'hard', label: 'Ác Quỷ' },
-                      ] as const).map((d) => (
-                        <button
-                          key={d.id}
-                          type="button"
-                          onClick={() => onChangeAiDifficulty(d.id)}
-                          className={`min-h-[32px] rounded-lg text-xs font-extrabold cursor-pointer border ${
-                            aiDifficulty === d.id
-                              ? 'bg-[#E11D48] border-rose-200 text-white'
-                              : 'bg-[#09161D] border-slate-700 text-slate-300'
-                          }`}
-                        >
-                          {d.label}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                )}
-              </div>
-
-              {/* Desktop CTA inside panel */}
-              <div className="hidden lg:flex border-t border-slate-700/70 pt-3 flex-col gap-3">
-                <div className="flex items-center justify-between text-xs font-semibold text-slate-300">
-                  <span>
-                    P1: <strong className="text-sky-300">{p1Spec.name}</strong>
-                    {isOnline && onlineRoom?.players[0]?.ready ? ' (Sẵn sàng)' : ''}
-                  </span>
-                  <span className="text-slate-500 font-display text-base">VS</span>
-                  <span>
-                    {mode === 'ai' ? 'AI' : 'P2'}: <strong className="text-rose-300">{p2Spec.name}</strong>
-                    {isOnline && onlineRoom?.players[1]?.ready ? ' (Sẵn sàng)' : ''}
-                  </span>
-                </div>
-
-                {isOnline && onlineRoom?.customMode && (
-                  <div className="rounded-xl bg-[#09161D] border border-fuchsia-400/50 p-2.5 space-y-2">
-                    <div className="flex items-center justify-between text-[11px] font-bold">
-                      <span className="text-fuchsia-300 uppercase">Phòng Tự Do 5v5 · Mã {onlineRoom.code}</span>
-                      <span className="text-slate-300 font-mono-tabular">{onlineRoom.players.filter(Boolean).length}/{onlineRoom.maxPlayers ?? 10} người</span>
-                    </div>
-                    <div className="grid grid-cols-2 gap-1.5">
-                      {([0, 1] as const).map((tm) => {
-                        const myTeam = myTeamLive;
-                        const members = onlineRoom.players.filter((p) => p && (p.team ?? 0) === tm);
-                        return (
-                          <button
-                            key={tm}
-                            type="button"
-                            onClick={() => onSetTeam?.(tm)}
-                            className={`p-2 rounded-lg border text-left cursor-pointer ${
-                              myTeam === tm
-                                ? tm === 0
-                                  ? 'bg-sky-900/70 border-sky-300 text-sky-100'
-                                  : 'bg-rose-900/70 border-rose-300 text-rose-100'
-                                : 'bg-[#0E1E26] border-slate-700 text-slate-300'
-                            }`}
-                          >
-                            <div className="text-[10px] font-extrabold uppercase">
-                              {tm === 0 ? 'Vào Team Xanh' : 'Vào Team Đỏ'} ({members.length}/5)
-                            </div>
-                            <div className="text-[10px] text-slate-200 truncate mt-0.5">
-                              {members.length > 0 ? members.map((m) => m!.name).join(', ') : 'Trống'}
-                            </div>
-                          </button>
-                        );
-                      })}
-                    </div>
-                    {onlineSlot === 0 && onStartCustomMatch && (
-                      <button
-                        type="button"
-                        onClick={onStartCustomMatch}
-                        className="w-full min-h-[38px] rounded-lg bg-fuchsia-600 hover:bg-fuchsia-500 text-white font-extrabold text-xs cursor-pointer flex items-center justify-center gap-1.5"
-                      >
-                        <Play className="w-3.5 h-3.5 fill-current" />
-                        <span>Bắt Đầu Ngay (Không Cần Đủ Đều)</span>
-                      </button>
-                    )}
-                  </div>
-                )}
-
-                {isOnline ? (
-                  <button
-                    type="button"
-                    onClick={onToggleReady}
-                    className={`w-full min-h-[50px] px-5 py-3 rounded-xl font-extrabold text-base flex items-center justify-center gap-2 cursor-pointer transition-colors ${
-                      myReady
-                        ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
-                        : 'bg-[#E11D48] hover:bg-[#BE123C] text-white'
-                    }`}
-                  >
-                    <CheckCircle2 className="w-5 h-5" />
-                    <span>
-                      {myReady
-                        ? oppReady
-                          ? 'Đang vào trận...'
-                          : 'Đã Sẵn Sàng (Chờ đối thủ...)'
-                        : 'Sẵn Sàng Chiến Đấu'}
-                    </span>
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    data-start="true"
-                    onClick={onStartMatch}
-                    className="w-full min-h-[50px] px-5 py-3 rounded-xl bg-[#E11D48] hover:bg-[#BE123C] text-white font-extrabold text-base flex items-center justify-center gap-2 shadow-lg cursor-pointer"
-                  >
-                    <Play className="w-5 h-5 fill-current" />
-                    <span>Vào Trận Ngay</span>
-                  </button>
                 )}
               </div>
             </div>
-          </div>
+          </aside>
         </div>
       </div>
 
-      {/* Sticky Mobile Bottom CTA Bar */}
-      <div className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-[#081319]/98 border-t border-slate-700/80 px-3.5 pt-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
-        <div className="flex items-center justify-between text-[11px] font-semibold text-slate-300 mb-2">
-          <span className="truncate">
-            P1: <strong className="text-sky-300">{p1Spec.name}</strong>
-          </span>
-          <span className="text-slate-500 font-display text-sm px-2">VS</span>
-          <span className="truncate">
-            {mode === 'ai' ? 'AI' : 'P2'}: <strong className="text-rose-300">{p2Spec.name}</strong>
-          </span>
-        </div>
-        {isOnline && onlineRoom?.customMode && (
-          <div className="mb-2 grid grid-cols-2 gap-1.5">
-            {([0, 1] as const).map((tm) => {
-              const myTeam = onlineSlot !== null ? (onlineRoom.players[onlineSlot]?.team ?? 0) : 0;
-              const count = onlineRoom.players.filter((p) => p && (p.team ?? 0) === tm).length;
-              return (
-                <button
-                  key={tm}
-                  type="button"
-                  onClick={() => onSetTeam?.(tm)}
-                  className={`h-9 rounded-lg border text-[11px] font-extrabold cursor-pointer ${
-                    myTeam === tm
-                      ? tm === 0
-                        ? 'bg-sky-600 border-sky-200 text-white'
-                        : 'bg-rose-600 border-rose-200 text-white'
-                      : 'bg-[#0E1E26] border-slate-700 text-slate-300'
-                  }`}
-                >
-                  {tm === 0 ? `Team Xanh (${count}/5)` : `Team Đỏ (${count}/5)`}
-                </button>
-              );
-            })}
-          </div>
-        )}
-        {isOnline ? (
-          <div className="flex gap-2">
-            <button
-              type="button"
-              onClick={onToggleReady}
-              className={`flex-1 min-h-[48px] px-4 py-2.5 rounded-xl font-extrabold text-sm flex items-center justify-center gap-2 cursor-pointer transition-colors ${
-                myReady
-                  ? 'bg-emerald-600 text-white'
-                  : 'bg-[#E11D48] text-white'
-              }`}
-            >
-              <CheckCircle2 className="w-5 h-5 shrink-0" />
-              <span className="truncate">
-                {myReady
-                  ? oppReady
-                    ? 'Đang vào...'
-                    : 'Chờ người...'
-                  : 'Sẵn Sàng'}
-              </span>
-            </button>
-            {onlineRoom?.customMode && onlineSlot === 0 && onStartCustomMatch && (
-              <button
-                type="button"
-                onClick={onStartCustomMatch}
-                className="min-h-[48px] px-4 py-2.5 rounded-xl bg-fuchsia-600 text-white font-extrabold text-sm flex items-center justify-center gap-1.5 cursor-pointer shrink-0"
-              >
-                <Play className="w-4 h-4 fill-current" />
-                <span>Chơi Luôn</span>
-              </button>
-            )}
-          </div>
-        ) : (
+      {/* Sticky Mobile Bottom Lock-In Bar */}
+      <div className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-[#041016]/98 border-t border-[#C8AA6E]/40 px-3.5 pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+        <div className="flex gap-2">
           <button
             type="button"
             data-start="true"
-            onClick={onStartMatch}
-            className="w-full min-h-[48px] px-5 py-2.5 rounded-xl bg-[#E11D48] active:bg-[#BE123C] text-white font-extrabold text-sm flex items-center justify-center gap-2 shadow-lg cursor-pointer"
+            onClick={handleLockToggle}
+            className={`flex-1 min-h-[46px] px-4 rounded-xl font-extrabold text-sm uppercase flex items-center justify-center gap-2 cursor-pointer border-2 ${
+              myLocked
+                ? 'bg-emerald-600 border-emerald-300 text-white'
+                : 'bg-[#C8AA6E] border-[#F0E6D2] text-[#071117]'
+            }`}
           >
-            <Play className="w-5 h-5 fill-current" />
-            <span>Vào Trận Ngay</span>
+            {myLocked ? <CheckCircle2 className="w-4 h-4" /> : <Lock className="w-4 h-4" />}
+            <span>{myLocked ? `Đã khóa (${displayTimer}s)` : `Khóa Tướng (${displayTimer}s)`}</span>
           </button>
-        )}
+          {isCustomOnline && onlineSlot === 0 && onStartCustomMatch && (
+            <button
+              type="button"
+              onClick={onStartCustomMatch}
+              className="min-h-[46px] px-4 rounded-xl bg-fuchsia-600 border-2 border-fuchsia-300 text-white font-extrabold text-xs flex items-center gap-1 cursor-pointer shrink-0"
+            >
+              <Play className="w-4 h-4 fill-current" />
+              <span>Chơi</span>
+            </button>
+          )}
+        </div>
       </div>
     </div>
   );

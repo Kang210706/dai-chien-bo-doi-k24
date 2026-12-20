@@ -340,6 +340,7 @@ export interface RoomSnapshot {
   customMode?: boolean;
   hpMultiplier?: number;
   stageTheme?: StageTheme;
+  pickTimer?: number;
   players: (RoomPlayerInfo | null)[];
 }
 

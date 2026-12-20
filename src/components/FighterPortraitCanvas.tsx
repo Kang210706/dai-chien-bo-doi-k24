@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { memo, useEffect, useRef } from 'react';
 import { renderFighterPortrait } from '../game/renderer.ts';
 import type { FighterId } from '../game/types.ts';
 
@@ -10,7 +10,7 @@ interface FighterPortraitCanvasProps {
   className?: string;
 }
 
-export function FighterPortraitCanvas({
+export const FighterPortraitCanvas = memo(function FighterPortraitCanvas({
   fighterId,
   width = 160,
   height = 160,
@@ -25,8 +25,8 @@ export function FighterPortraitCanvas({
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    // Cap portrait DPR at 1.5 to keep RosterSelect silky smooth on phones
-    const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+    // Static thumbnails use dpr=1 for zero-lag Pick Phase; spotlight caps at 1.25 @ ~20fps
+    const dpr = animated ? Math.min(window.devicePixelRatio || 1, 1.25) : 1;
     canvas.width = Math.round(width * dpr);
     canvas.height = Math.round(height * dpr);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -40,7 +40,7 @@ export function FighterPortraitCanvas({
     let lastDraw = 0;
     let rafId = 0;
     const tick = (now: number) => {
-      if (now - lastDraw >= 42) {
+      if (now - lastDraw >= 50) {
         lastDraw = now;
         renderFighterPortrait(ctx, width, height, fighterId, (now - start) / 1000);
       }
@@ -61,4 +61,4 @@ export function FighterPortraitCanvas({
       style={{ width: '100%', height: '100%', display: 'block' }}
     />
   );
-}
+});

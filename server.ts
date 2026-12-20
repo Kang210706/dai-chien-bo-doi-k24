@@ -39,6 +39,8 @@ interface GameRoom {
   customMode: boolean;
   hpMultiplier: number;
   stageTheme: 'sunset' | 'neon' | 'pasture' | 'karaoke' | 'wc' | 'traffic';
+  pickTimer: number;
+  pickTickAccum: number;
   players: (ConnectedPlayer | null)[];
   match: MatchState | null;
   pendingEvents: MatchEvent[];
@@ -129,6 +131,7 @@ function toRoomSnapshot(room: GameRoom): RoomSnapshot {
     customMode: room.customMode,
     hpMultiplier: room.hpMultiplier,
     stageTheme: room.stageTheme,
+    pickTimer: Math.max(0, Math.ceil(room.pickTimer)),
     players: room.players.map(mapPlayer),
   };
 }
@@ -181,6 +184,10 @@ function leaveCurrentRoom(ws: WebSocket): void {
   room.pendingEvents = [];
   room.rematchVotes.clear();
   room.status = room.customMode ? 'selecting' : remaining.length < room.teamSize * 2 ? 'waiting' : 'selecting';
+  if (room.status === 'selecting') {
+    room.pickTimer = 30;
+    room.pickTickAccum = 0;
+  }
   for (const p of remaining) {
     p.ready = false;
     p.input = emptyInput();
@@ -310,6 +317,8 @@ async function startServer(): Promise<void> {
           customMode,
           hpMultiplier: 1,
           stageTheme: 'sunset',
+          pickTimer: 30,
+          pickTickAccum: 0,
           players: slots,
           match: null,
           pendingEvents: [],
@@ -355,7 +364,12 @@ async function startServer(): Promise<void> {
         };
         room.players[openSlot] = player;
         const filled = room.players.filter(Boolean).length;
+        const wasWaiting = room.status === 'waiting';
         room.status = room.customMode || filled >= room.teamSize * 2 ? 'selecting' : 'waiting';
+        if (wasWaiting && room.status === 'selecting') {
+          room.pickTimer = 30;
+          room.pickTickAccum = 0;
+        }
         room.lastActivity = Date.now();
         socketRoomMap.set(ws, { room, slot: openSlot });
 
@@ -382,7 +396,7 @@ async function startServer(): Promise<void> {
       }
 
       if (msg.type === 'set_hp_multiplier') {
-        if (room.status === 'playing') return;
+        if (room.status === 'playing' || slot !== 0) return;
         const allowed = [1, 1.5, 2, 3, 5];
         const nextMult = allowed.includes(Number(msg.hpMultiplier)) ? Number(msg.hpMultiplier) : 1;
         room.hpMultiplier = nextMult;
@@ -391,7 +405,8 @@ async function startServer(): Promise<void> {
       }
 
       if (msg.type === 'set_stage_theme') {
-        if (room.status === 'playing') return;
+        // Host only selects the arena map!
+        if (room.status === 'playing' || slot !== 0) return;
         const allowed = new Set(['sunset', 'neon', 'pasture', 'karaoke', 'wc', 'traffic']);
         if (allowed.has(msg.stageTheme)) {
           room.stageTheme = msg.stageTheme;
@@ -416,27 +431,37 @@ async function startServer(): Promise<void> {
 
       if (msg.type === 'start_custom_match') {
         if (room.status !== 'selecting' || !room.customMode || slot !== 0) return;
-        startRoomMatch(room);
+        const active = room.players.filter((p): p is ConnectedPlayer => p !== null);
+        if (active.length <= 1) {
+          startRoomMatch(room);
+        } else {
+          room.pickTimer = Math.min(room.pickTimer, 5);
+          room.pickTickAccum = 0;
+          broadcastRoomUpdate(room);
+        }
         return;
       }
 
       if (msg.type === 'toggle_ready') {
         if (room.status !== 'selecting') return;
         player.ready = Boolean(msg.ready);
-        broadcastRoomUpdate(room);
         if (room.customMode) {
           const active = room.players.filter((p): p is ConnectedPlayer => p !== null);
           if (active.length >= 2 && active.every((p) => p.ready)) {
-            startRoomMatch(room);
+            room.pickTimer = Math.min(room.pickTimer, 5);
+            room.pickTickAccum = 0;
           }
+          broadcastRoomUpdate(room);
           return;
         }
         const allFullAndReady =
           room.players.length === room.teamSize * 2 &&
           room.players.every((p) => p !== null && p.ready);
         if (allFullAndReady) {
-          startRoomMatch(room);
+          room.pickTimer = Math.min(room.pickTimer, 5);
+          room.pickTickAccum = 0;
         }
+        broadcastRoomUpdate(room);
         return;
       }
 
@@ -457,6 +482,8 @@ async function startServer(): Promise<void> {
             return;
           }
           room.status = 'selecting';
+          room.pickTimer = 30;
+          room.pickTickAccum = 0;
           active.forEach((p) => { p.ready = room.rematchVotes.has(p.slot); });
           broadcastRoomUpdate(room);
           return;
@@ -466,6 +493,8 @@ async function startServer(): Promise<void> {
           startRoomMatch(room);
         } else {
           room.status = 'selecting';
+          room.pickTimer = 30;
+          room.pickTickAccum = 0;
           room.players.forEach((p, idx) => {
             if (p) p.ready = room.rematchVotes.has(idx);
           });
@@ -492,6 +521,22 @@ async function startServer(): Promise<void> {
       // Expire idle rooms after 20 minutes
       if (now - room.lastActivity > 20 * 60 * 1000) {
         rooms.delete(code);
+        continue;
+      }
+
+      if (room.status === 'selecting') {
+        const activeCount = room.players.filter(Boolean).length;
+        // Count down 30s pick phase when match has >= 2 players (or all locked into 5s countdown!)
+        if (activeCount >= 2 || (!room.customMode && activeCount >= room.teamSize * 2)) {
+          const prevSec = Math.ceil(room.pickTimer);
+          room.pickTimer = Math.max(0, room.pickTimer - 1 / 60);
+          const nextSec = Math.ceil(room.pickTimer);
+          if (room.pickTimer <= 0) {
+            startRoomMatch(room);
+          } else if (nextSec !== prevSec) {
+            broadcastRoomUpdate(room);
+          }
+        }
         continue;
       }
 

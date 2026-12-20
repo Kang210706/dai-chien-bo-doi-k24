@@ -939,16 +939,13 @@ export default function App() {
       } else if (currentScreen === 'title') {
         staticRenderedScreen = null;
         renderTitleIntroFrame(ctx, width, height, timeSec, lowQualityRef.current);
-      } else if (staticRenderedScreen !== currentScreen) {
-        // Draw one clean static backdrop frame when entering paused/gameover/select/lobby
+      } else if (currentScreen === 'select' || currentScreen === 'lobby') {
+        // Opaque Pick Phase / Lobby covers viewport — skip drawing arena behind it for 0% wasted GPU!
         staticRenderedScreen = currentScreen;
-        const targetState =
-          currentScreen === 'paused' || currentScreen === 'gameover'
-            ? matchRef.current
-            : demoMatchRef.current;
-        renderMatchFrame(ctx, width, height, targetState, particlesRef.current, timeSec, {
-          hideCallouts: currentScreen === 'select' || currentScreen === 'lobby',
-        });
+      } else if (staticRenderedScreen !== currentScreen) {
+        // Draw one clean static backdrop frame when entering paused/gameover
+        staticRenderedScreen = currentScreen;
+        renderMatchFrame(ctx, width, height, matchRef.current, particlesRef.current, timeSec);
       }
 
       rafId = requestAnimationFrame(loop);
@@ -1005,6 +1002,7 @@ export default function App() {
 
   const handleChangeStageTheme = useCallback(
     (theme: StageTheme) => {
+      if (mode === 'online' && onlineSlot !== 0) return;
       soundEngine.unlock();
       soundEngine.playClick();
       setStageTheme(theme);
@@ -1012,11 +1010,12 @@ export default function App() {
         socketRef.current?.send({ type: 'set_stage_theme', stageTheme: theme });
       }
     },
-    [mode]
+    [mode, onlineSlot]
   );
 
   const handleChangeHpMultiplier = useCallback(
     (mult: number) => {
+      if (mode === 'online' && onlineSlot !== 0) return;
       soundEngine.unlock();
       soundEngine.playClick();
       setHpMultiplier(mult);
@@ -1024,7 +1023,7 @@ export default function App() {
         socketRef.current?.send({ type: 'set_hp_multiplier', hpMultiplier: mult });
       }
     },
-    [mode]
+    [mode, onlineSlot]
   );
 
   const handleSelectFighter = useCallback(

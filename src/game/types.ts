@@ -336,6 +336,7 @@ export interface RoomSnapshot {
   code: string;
   status: 'waiting' | 'selecting' | 'playing' | 'finished';
   teamSize?: 1 | 2;
+  maxPlayers?: number;
   customMode?: boolean;
   hpMultiplier?: number;
   stageTheme?: StageTheme;

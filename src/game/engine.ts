@@ -190,9 +190,10 @@ export function createCustomMatchState(
   const fighters = entries.map((e) => {
     const group = e.team === 0 ? t0 : t1;
     const idx = group.indexOf(e);
-    const base = e.team === 0 ? 520 : 1180;
-    const spread = (idx - (group.length - 1) * 0.5) * 140;
-    return createFighterState(e.slot, e.fighterId, mult, group.length > 1 ? 2 : 1, e.team, clamp(base + spread, ARENA_LEFT + 80, ARENA_RIGHT - 80));
+    const base = e.team === 0 ? 460 : 1240;
+    const step = group.length >= 4 ? 95 : 130;
+    const spread = (idx - (group.length - 1) * 0.5) * step;
+    return createFighterState(e.slot, e.fighterId, mult, group.length > 1 ? 2 : 1, e.team, clamp(base + spread, ARENA_LEFT + 70, ARENA_RIGHT - 70));
   });
   return {
     tick: 0,
@@ -288,10 +289,11 @@ export function resetForNextRound(state: MatchState): void {
     const team = oldF.team ?? teamOf(oldF.slot);
     const group = team === 0 ? t0 : t1;
     const idx = group.indexOf(oldF);
-    const base = team === 0 ? 520 : 1180;
-    const spread = (idx - (group.length - 1) * 0.5) * 140;
+    const base = team === 0 ? 460 : 1240;
+    const step = group.length >= 4 ? 95 : 130;
+    const spread = (idx - (group.length - 1) * 0.5) * step;
     const prevEnergy = Math.min(40, Math.round(oldF.energy * 0.45));
-    const nf = createFighterState(oldF.slot, oldF.fighterId, mult, group.length > 1 ? 2 : 1, team, clamp(base + spread, ARENA_LEFT + 80, ARENA_RIGHT - 80));
+    const nf = createFighterState(oldF.slot, oldF.fighterId, mult, group.length > 1 ? 2 : 1, team, clamp(base + spread, ARENA_LEFT + 70, ARENA_RIGHT - 70));
     nf.energy = Math.max(25, prevEnergy);
     return nf;
   });

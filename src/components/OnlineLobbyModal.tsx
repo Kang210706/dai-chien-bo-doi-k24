@@ -15,6 +15,7 @@ import { normalizeRoomCode } from '../shared/roomLogic.ts';
 
 interface OnlineLobbyModalProps {
   initialCode: string;
+  defaultCustomMode?: boolean;
   room: RoomSnapshot | null;
   connecting: boolean;
   error: string | null;
@@ -52,6 +53,7 @@ async function copyTextReliable(text: string): Promise<boolean> {
 
 export function OnlineLobbyModal({
   initialCode,
+  defaultCustomMode = false,
   room,
   connecting,
   error,
@@ -61,7 +63,7 @@ export function OnlineLobbyModal({
 }: OnlineLobbyModalProps) {
   const [playerName, setPlayerName] = useState('Chiến thần K24');
   const [teamSize, setTeamSize] = useState<1 | 2>(1);
-  const [customMode, setCustomMode] = useState(false);
+  const [customMode, setCustomMode] = useState(defaultCustomMode);
   const [codeInput, setCodeInput] = useState(initialCode);
   const [copiedType, setCopiedType] = useState<'code' | 'link' | 'fail' | null>(null);
   const [inviteStatus, setInviteStatus] = useState<'checking' | 'found' | 'missing' | null>(
@@ -132,7 +134,7 @@ export function OnlineLobbyModal({
   const canShare = typeof navigator !== 'undefined' && typeof navigator.share === 'function';
 
   return (
-    <div className="fixed inset-0 z-30 flex items-center justify-center p-3 sm:p-4 bg-[#071117]/88 backdrop-blur-sm">
+    <div className="fixed inset-0 z-30 flex items-center justify-center p-3 sm:p-4 bg-[#071117]/94">
       <div className="w-full max-w-lg max-h-[92dvh] overflow-y-auto rounded-2xl bg-[#0F2029]/96 border border-[#3E9E98]/50 p-4 sm:p-7 shadow-2xl">
         <div className="flex items-start justify-between gap-3 mb-5">
           <div className="min-w-0">
@@ -274,44 +276,33 @@ export function OnlineLobbyModal({
               />
             </div>
 
-            <div className="grid grid-cols-3 gap-1.5">
+            <div className="grid grid-cols-2 gap-2">
               <button
                 type="button"
                 onClick={() => { setTeamSize(1); setCustomMode(false); }}
-                className={`min-h-[42px] px-1 rounded-xl font-bold text-xs border transition-all cursor-pointer ${
-                  !customMode && teamSize === 1
+                className={`min-h-[46px] px-2 rounded-xl font-extrabold text-xs sm:text-sm border cursor-pointer ${
+                  !customMode
                     ? 'bg-[#3E9E98] border-teal-200 text-[#051419]'
                     : 'bg-[#09161D] border-slate-700 text-slate-300'
                 }`}
               >
-                Solo 1vs1
-              </button>
-              <button
-                type="button"
-                onClick={() => { setTeamSize(2); setCustomMode(false); }}
-                className={`min-h-[42px] px-1 rounded-xl font-bold text-xs border transition-all cursor-pointer ${
-                  !customMode && teamSize === 2
-                    ? 'bg-amber-500 border-amber-200 text-[#1C1917]'
-                    : 'bg-[#09161D] border-slate-700 text-slate-300'
-                }`}
-              >
-                Đấu 2vs2
+                Solo 1vs1 (2 người)
               </button>
               <button
                 type="button"
                 onClick={() => { setTeamSize(2); setCustomMode(true); }}
-                className={`min-h-[42px] px-1 rounded-xl font-bold text-xs border transition-all cursor-pointer ${
+                className={`min-h-[46px] px-2 rounded-xl font-extrabold text-xs sm:text-sm border cursor-pointer ${
                   customMode
-                    ? 'bg-fuchsia-500 border-fuchsia-200 text-white'
+                    ? 'bg-fuchsia-600 border-fuchsia-200 text-white'
                     : 'bg-[#09161D] border-slate-700 text-slate-300'
                 }`}
               >
-                Tự Do (Team)
+                Phòng Tự Do (5vs5)
               </button>
             </div>
             {customMode && (
               <p className="text-[11px] text-fuchsia-200/90 text-center -mt-2">
-                Vào phòng tự chọn Team Xanh / Team Đỏ, không cần đủ đều 2 bên (1v2, 1v3, 2v2 hoặc test solo)!
+                Tối đa 10 người (mỗi bên 5/5) — vào bao nhiêu chơi bấy nhiêu, tự bấm chọn Team Xanh / Team Đỏ!
               </p>
             )}
 

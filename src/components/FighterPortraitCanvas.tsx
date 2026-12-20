@@ -25,7 +25,8 @@ export function FighterPortraitCanvas({
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    // Cap portrait DPR at 1.5 to keep RosterSelect silky smooth on phones
+    const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
     canvas.width = Math.round(width * dpr);
     canvas.height = Math.round(height * dpr);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -36,9 +37,13 @@ export function FighterPortraitCanvas({
     }
 
     const start = performance.now();
+    let lastDraw = 0;
     let rafId = 0;
     const tick = (now: number) => {
-      renderFighterPortrait(ctx, width, height, fighterId, (now - start) / 1000);
+      if (now - lastDraw >= 42) {
+        lastDraw = now;
+        renderFighterPortrait(ctx, width, height, fighterId, (now - start) / 1000);
+      }
       rafId = requestAnimationFrame(tick);
     };
     rafId = requestAnimationFrame(tick);

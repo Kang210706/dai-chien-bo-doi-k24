@@ -77,13 +77,20 @@ export function RosterSelectScreen({
   const p3Spec = getFighterSpec(p3Id);
   const p4Spec = getFighterSpec(p4Id);
 
-  const myReady = isOnline && onlineRoom && onlineSlot !== null ? Boolean(onlineRoom.players[onlineSlot]?.ready) : false;
+  const myPlayer = isOnline && onlineRoom && onlineSlot !== null ? onlineRoom.players[onlineSlot] : null;
+  const myTeamLive = myPlayer?.team ?? ((onlineSlot ?? 0) % 2 === 0 ? 0 : 1);
+  const myReady = Boolean(myPlayer?.ready);
   const readyCount = isOnline && onlineRoom ? onlineRoom.players.filter((p) => p?.ready).length : 0;
-  const totalCount = isOnline && onlineRoom ? (onlineRoom.teamSize ?? 1) * 2 : 2;
+  const totalCount =
+    isOnline && onlineRoom
+      ? onlineRoom.customMode
+        ? onlineRoom.players.filter(Boolean).length
+        : (onlineRoom.teamSize ?? 1) * 2
+      : 2;
   const oppReady = readyCount >= totalCount && totalCount > 0;
 
   return (
-    <div className="fixed inset-0 z-20 flex flex-col bg-[#081319]/94 backdrop-blur-sm overflow-hidden">
+    <div className="fixed inset-0 z-20 flex flex-col bg-[#081319]/98 overflow-hidden">
       {/* Scrollable main content */}
       <div className="flex-1 overflow-y-auto overscroll-contain">
         <div className="w-full max-w-6xl mx-auto px-3.5 sm:px-6 pt-[max(0.85rem,env(safe-area-inset-top))] pb-28 lg:pb-6 flex flex-col gap-4">
@@ -104,7 +111,9 @@ export function RosterSelectScreen({
                 </h1>
                 <p className="text-[11px] sm:text-sm text-slate-300 mt-0.5 truncate">
                   {isOnline && onlineRoom
-                    ? `Phòng ${onlineRoom.teamSize === 2 ? '2v2' : '1v1'}: ${onlineRoom.code} · Bạn là P${(onlineSlot ?? 0) + 1} (Team ${(onlineSlot ?? 0) % 2 === 0 ? 'Xanh' : 'Đỏ'})`
+                    ? onlineRoom.customMode
+                      ? `Phòng Tự Do 5v5: ${onlineRoom.code} · ${onlineRoom.players.filter(Boolean).length}/${onlineRoom.maxPlayers ?? 10} người · Team ${myTeamLive === 0 ? 'Xanh' : 'Đỏ'}`
+                      : `Phòng 1v1: ${onlineRoom.code} · Bạn là P${(onlineSlot ?? 0) + 1} (Team ${myTeamLive === 0 ? 'Xanh' : 'Đỏ'})`
                     : mode === '2v2'
                       ? 'Chế độ 2vs2 · Bạn + Đồng Đội AI vs 2 Máy!'
                       : mode === 'local'
@@ -232,7 +241,7 @@ export function RosterSelectScreen({
               <div className="relative rounded-xl bg-gradient-to-r from-sky-950/90 via-[#0B161B] to-rose-950/90 border border-slate-700/80 p-2 flex items-center justify-between overflow-hidden">
                 <div className="flex items-center gap-2 min-w-0">
                   <div className="w-12 h-12 rounded-lg overflow-hidden border-2 border-sky-400 bg-[#09141A] shrink-0">
-                    <FighterPortraitCanvas fighterId={p1Id} width={80} height={80} animated />
+                    <FighterPortraitCanvas fighterId={p1Id} width={80} height={80} />
                   </div>
                   <div className="min-w-0">
                     <div className="text-[9px] font-extrabold uppercase tracking-wider text-sky-300">P1</div>
@@ -242,7 +251,7 @@ export function RosterSelectScreen({
                 <div className="font-display text-2xl font-black italic text-amber-400 px-2 shrink-0">VS</div>
                 <div className="flex items-center gap-2 min-w-0 flex-row-reverse text-right">
                   <div className="w-12 h-12 rounded-lg overflow-hidden border-2 border-rose-400 bg-[#09141A] shrink-0 scale-x-[-1]">
-                    <FighterPortraitCanvas fighterId={p2Id} width={80} height={80} animated />
+                    <FighterPortraitCanvas fighterId={p2Id} width={80} height={80} />
                   </div>
                   <div className="min-w-0">
                     <div className="text-[9px] font-extrabold uppercase tracking-wider text-rose-300">{mode === 'ai' ? 'AI' : 'P2'}</div>
@@ -458,12 +467,12 @@ export function RosterSelectScreen({
                 {isOnline && onlineRoom?.customMode && (
                   <div className="rounded-xl bg-[#09161D] border border-fuchsia-400/50 p-2.5 space-y-2">
                     <div className="flex items-center justify-between text-[11px] font-bold">
-                      <span className="text-fuchsia-300 uppercase">Phòng Tự Do · Mã {onlineRoom.code}</span>
-                      <span className="text-slate-400">{onlineRoom.players.filter(Boolean).length}/4 người</span>
+                      <span className="text-fuchsia-300 uppercase">Phòng Tự Do 5v5 · Mã {onlineRoom.code}</span>
+                      <span className="text-slate-300 font-mono-tabular">{onlineRoom.players.filter(Boolean).length}/{onlineRoom.maxPlayers ?? 10} người</span>
                     </div>
                     <div className="grid grid-cols-2 gap-1.5">
                       {([0, 1] as const).map((tm) => {
-                        const myTeam = onlineSlot !== null ? (onlineRoom.players[onlineSlot]?.team ?? 0) : 0;
+                        const myTeam = myTeamLive;
                         const members = onlineRoom.players.filter((p) => p && (p.team ?? 0) === tm);
                         return (
                           <button
@@ -473,16 +482,16 @@ export function RosterSelectScreen({
                             className={`p-2 rounded-lg border text-left cursor-pointer ${
                               myTeam === tm
                                 ? tm === 0
-                                  ? 'bg-sky-900/60 border-sky-300 text-sky-100'
-                                  : 'bg-rose-900/60 border-rose-300 text-rose-100'
+                                  ? 'bg-sky-900/70 border-sky-300 text-sky-100'
+                                  : 'bg-rose-900/70 border-rose-300 text-rose-100'
                                 : 'bg-[#0E1E26] border-slate-700 text-slate-300'
                             }`}
                           >
                             <div className="text-[10px] font-extrabold uppercase">
-                              {tm === 0 ? 'Vào Team Xanh' : 'Vào Team Đỏ'} ({members.length})
+                              {tm === 0 ? 'Vào Team Xanh' : 'Vào Team Đỏ'} ({members.length}/5)
                             </div>
                             <div className="text-[10px] text-slate-200 truncate mt-0.5">
-                              {members.length > 0 ? members.map((m) => m!.name).join(', ') : 'Chưa có ai'}
+                              {members.length > 0 ? members.map((m) => m!.name).join(', ') : 'Trống'}
                             </div>
                           </button>
                         );
@@ -566,7 +575,7 @@ export function RosterSelectScreen({
                       : 'bg-[#0E1E26] border-slate-700 text-slate-300'
                   }`}
                 >
-                  {tm === 0 ? `Team Xanh (${count})` : `Team Đỏ (${count})`}
+                  {tm === 0 ? `Team Xanh (${count}/5)` : `Team Đỏ (${count}/5)`}
                 </button>
               );
             })}

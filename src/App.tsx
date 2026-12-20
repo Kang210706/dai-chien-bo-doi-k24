@@ -153,6 +153,7 @@ export default function App() {
   const [onlineSlot, setOnlineSlot] = useState<number | null>(null);
   const [lobbyConnecting, setLobbyConnecting] = useState(false);
   const [lobbyError, setLobbyError] = useState<string | null>(null);
+  const [lobbyCustomDefault, setLobbyCustomDefault] = useState(false);
   const pingMsRef = useRef<number | null>(null);
 
   // Match end frozen snapshot
@@ -1183,17 +1184,19 @@ export default function App() {
             setActivePickSlot(0);
             setScreen('select');
           }}
-          onStart2v2AI={() => {
+          onOpenCustomRoom={() => {
             soundEngine.unlock();
             soundEngine.playClick();
-            setMode('2v2');
-            setActivePickSlot(0);
-            setScreen('select');
+            setMode('online');
+            setLobbyCustomDefault(true);
+            setLobbyError(null);
+            setScreen('lobby');
           }}
           onOpenOnline={() => {
             soundEngine.unlock();
             soundEngine.playClick();
             setMode('online');
+            setLobbyCustomDefault(false);
             setLobbyError(null);
             setScreen('lobby');
           }}
@@ -1210,6 +1213,7 @@ export default function App() {
       {screen === 'lobby' && (
         <OnlineLobbyModal
           initialCode={initialRoomParam}
+          defaultCustomMode={lobbyCustomDefault}
           room={onlineRoom}
           connecting={lobbyConnecting}
           error={lobbyError}

@@ -6,7 +6,7 @@ interface TitleScreenProps {
   stats?: { wins: number; losses: number; bestStreak: number };
   onToggleMute: () => void;
   onStartAI: () => void;
-  onStart2v2AI: () => void;
+  onOpenCustomRoom: () => void;
   onOpenOnline: () => void;
   onStartLocal2P: () => void;
 }
@@ -16,7 +16,7 @@ export function TitleScreen({
   stats,
   onToggleMute,
   onStartAI,
-  onStart2v2AI,
+  onOpenCustomRoom,
   onOpenOnline,
   onStartLocal2P,
 }: TitleScreenProps) {
@@ -153,11 +153,11 @@ export function TitleScreen({
 
           <button
             type="button"
-            onClick={onStart2v2AI}
-            className="sm:flex-1 sm:min-w-[150px] md:min-w-[160px] min-h-[48px] px-2.5 sm:px-5 py-2 sm:py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-[#1C1917] font-extrabold text-[12.5px] sm:text-sm leading-tight text-center flex items-center justify-center gap-1.5 sm:gap-2 transition-transform active:scale-[0.97] sm:whitespace-nowrap cursor-pointer shadow-lg"
+            onClick={onOpenCustomRoom}
+            className="sm:flex-1 sm:min-w-[150px] md:min-w-[160px] min-h-[48px] px-2.5 sm:px-5 py-2 sm:py-2.5 rounded-xl bg-fuchsia-600 hover:bg-fuchsia-500 text-white font-extrabold text-[12.5px] sm:text-sm leading-tight text-center flex items-center justify-center gap-1.5 sm:gap-2 transition-transform active:scale-[0.97] sm:whitespace-nowrap cursor-pointer shadow-lg"
           >
-            <Swords className="w-4 h-4 shrink-0" />
-            <span>Đấu 2vs2 (Đồng Đội)</span>
+            <Users className="w-4 h-4 shrink-0" />
+            <span>Phòng Tự Do (5vs5)</span>
           </button>
 
           <button

@@ -125,6 +125,7 @@ function toRoomSnapshot(room: GameRoom): RoomSnapshot {
     code: room.code,
     status: room.status,
     teamSize: room.teamSize,
+    maxPlayers: room.players.length,
     customMode: room.customMode,
     hpMultiplier: room.hpMultiplier,
     stageTheme: room.stageTheme,
@@ -262,7 +263,7 @@ async function startServer(): Promise<void> {
       return;
     }
     const playerCount = room.players.filter(Boolean).length;
-    res.json({ exists: true, code: room.code, status: room.status, playerCount, maxPlayers: room.teamSize * 2 });
+    res.json({ exists: true, code: room.code, status: room.status, playerCount, maxPlayers: room.players.length });
   });
 
   wss.on('connection', (ws) => {
@@ -290,6 +291,7 @@ async function startServer(): Promise<void> {
         const code = generateRoomCode(existing);
         const customMode = Boolean(msg.customMode);
         const teamSize: 1 | 2 = customMode ? 2 : msg.teamSize === 2 ? 2 : 1;
+        const maxSlots = customMode ? 10 : teamSize * 2;
         const player: ConnectedPlayer = {
           ws,
           slot: 0,
@@ -299,7 +301,7 @@ async function startServer(): Promise<void> {
           ready: false,
           input: emptyInput(),
         };
-        const slots: (ConnectedPlayer | null)[] = new Array(teamSize * 2).fill(null);
+        const slots: (ConnectedPlayer | null)[] = new Array(maxSlots).fill(null);
         slots[0] = player;
         const room: GameRoom = {
           code,
@@ -335,17 +337,17 @@ async function startServer(): Promise<void> {
         }
         const openSlot = room.players.findIndex((p) => p === null);
         if (openSlot === -1) {
-          sendMsg(ws, { type: 'room_error', message: `Phòng "${code}" đã đủ ${room.teamSize * 2} người chơi.` });
+          sendMsg(ws, { type: 'room_error', message: `Phòng "${code}" đã đủ ${room.players.length} người chơi.` });
           return;
         }
 
-        const defaultFighters: FighterId[] = ['bo_khang', 'chi_nho', 'thu_nginh', 'james_jesp'];
+        const defaultFighters: FighterId[] = ['bo_khang', 'chi_nho', 'thu_nginh', 'james_jesp', 'chanh_tho', 'bu_ngao', 'dat_mit', 'than_lan', 'o_chan', 'lay'];
         const t0Count = room.players.filter((p) => p && p.team === 0).length;
         const t1Count = room.players.filter((p) => p && p.team === 1).length;
         const player: ConnectedPlayer = {
           ws,
           slot: openSlot,
-          team: room.customMode ? (t0Count <= t1Count ? 0 : 1) : openSlot % 2 === 0 ? 0 : 1,
+          team: room.customMode ? (t0Count <= t1Count && t0Count < 5 ? 0 : 1) : openSlot % 2 === 0 ? 0 : 1,
           name: sanitizeName(msg.playerName, `Chiến thần ${openSlot + 1}`),
           fighterId: defaultFighters[openSlot % defaultFighters.length],
           ready: false,
@@ -400,7 +402,13 @@ async function startServer(): Promise<void> {
 
       if (msg.type === 'set_team') {
         if (room.status === 'playing' || !room.customMode) return;
-        player.team = msg.team === 1 ? 1 : 0;
+        const nextTeam: 0 | 1 = msg.team === 1 ? 1 : 0;
+        const countOnTeam = room.players.filter((p) => p && p.team === nextTeam && p.slot !== slot).length;
+        if (countOnTeam >= 5) {
+          sendMsg(ws, { type: 'room_error', message: `Team ${nextTeam === 0 ? 'Xanh' : 'Đỏ'} đã đủ 5/5 người!` });
+          return;
+        }
+        player.team = nextTeam;
         player.ready = false;
         broadcastRoomUpdate(room);
         return;

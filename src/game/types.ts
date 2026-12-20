@@ -32,7 +32,7 @@ export type FighterAction =
   | 'ko'
   | 'victory';
 
-export type SpecialForm = 'none' | 'tire' | 'grandpa' | 'yoga' | 'aerobics' | 'flex' | 'sprint';
+export type SpecialForm = 'none' | 'tire' | 'grandpa' | 'yoga' | 'aerobics' | 'flex' | 'sprint' | 'princess';
 
 export interface SkillSpec {
   name: string;
@@ -163,7 +163,8 @@ export type ProjectileKind =
   | 'mega_scissor'
   | 'fart_tsunami'
   | 'sonic_beam'
-  | 'lie_tornado';
+  | 'lie_tornado'
+  | 'bubble_orb';
 
 export interface ProjectileState {
   id: number;

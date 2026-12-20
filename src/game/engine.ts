@@ -700,8 +700,8 @@ function startSkill1(state: MatchState, f: FighterState, opp: FighterState): voi
       f.actionDuration = 0.42;
       f.actionTimer = 0.42;
       f.vx = 0;
-      const quangNamPhrases = ['MÔ TÊ RĂNG RỨA?', 'CHI MÔ RỨA BAY?', 'HẾT NƯỚC CHẤM!', 'BẢ NÓI RỨA ĐÓ!'];
-      const chosenPhrase = quangNamPhrases[state.tick % quangNamPhrases.length];
+      const diLomPhrases = ['ĐI LỒM THÔI!', 'LÔM MÔ RỨA?', 'SÁNG ĐI LỒM!', 'ĐI LỒM ĐÊÊ!'];
+      const chosenPhrase = diLomPhrases[state.tick % diLomPhrases.length];
       emitEvent(state, 'skill_lie', f.x, f.y - 95, f.slot, '#8B5CF6', 1.15);
       addCallout(state, f.x, f.y - 155, chosenPhrase, '#C4B5FD', 1.0, 1.02);
       spawnProjectile(state, {
@@ -970,10 +970,10 @@ function startSkill2(state: MatchState, f: FighterState, opp: FighterState): voi
       f.actionDuration = 0.42;
       f.actionTimer = 0.42;
       f.vx = f.facing * 120;
-      const bossQuestions = ['TĂNG LƯƠNG CHƯA?', 'KPI ĐÂU SẾP?', 'OT TRẢ CHƯA?', 'DUYỆT PHÉP ĐI!'];
-      const q = bossQuestions[state.tick % bossQuestions.length];
+      const ticketPhrases = ['E ĐẶT VÉ R ANH ƠI!', 'BAY RỒI ANH ƠI!', 'XIN NGHỈ PHÉP!', 'BOOK VÉ RỒI!'];
+      const q = ticketPhrases[state.tick % ticketPhrases.length];
       emitEvent(state, 'skill_lie', f.x, f.y - 82, f.slot, '#DC2626', 1.25);
-      addCallout(state, f.x, f.y - 158, 'SẾP TOÁT MỒ HÔI!', '#FCA5A5', 0.95, 1.05);
+      addCallout(state, f.x, f.y - 158, 'E ĐẶT VÉ R ANH ƠI!', '#FCA5A5', 0.95, 1.05);
       spawnProjectile(state, {
         ownerSlot: f.slot,
         kind: 'boss_question',
@@ -1268,29 +1268,36 @@ function fireUltimatePayload(state: MatchState, f: FighterState): void {
       break;
     }
     case 'james_jesp': {
-      emitEvent(state, 'skill_lie', f.x, f.y - 90, f.slot, '#7C3AED', 1.7);
-      const qTexts = ['RĂNG RỨA HẢ SẾP?', 'TĂNG LƯƠNG ĐI!', 'OT ĐÂU SẾP?', 'MÔ TÊ RĂNG RỨA!'];
-      qTexts.forEach((qt, idx) => {
+      // "Tới ngày" — transforms into Công Chúa Bong Bóng (Bubble Princess)!
+      f.specialForm = 'princess';
+      f.formTimer = 4.0;
+      f.armorTimer = Math.max(f.armorTimer, 1.4);
+      f.hp = Math.min(f.maxHp, f.hp + 12);
+      emitEvent(state, 'skill_fangirl', f.x, f.y - 90, f.slot, '#EC4899', 1.9);
+      emitEvent(state, 'heal', f.x, f.y - 105, f.slot, '#F9A8D4', 1.2);
+      addCallout(state, f.x, f.y - 188, 'CÔNG CHÚA BONG BÓNG!', '#F472B6', 1.45, 1.26);
+      for (let i = 0; i < 6; i++) {
         spawnProjectile(state, {
           ownerSlot: f.slot,
-          kind: idx % 2 === 0 ? 'boss_question' : 'lie_tornado',
-          x: f.x + f.facing * (60 + idx * 24),
-          y: GROUND_Y - 76 - (idx % 2) * 26,
-          vx: f.facing * (410 + idx * 65),
-          vy: 0,
-          radius: 56,
-          damage: 10,
-          knockbackX: f.facing * 350,
-          knockbackY: -310,
-          ttl: 1.9,
-          piercing: true,
+          kind: 'bubble_orb',
+          x: f.x + f.facing * (44 + i * 18),
+          y: f.y - 54 - (i % 3) * 34,
+          vx: f.facing * (350 + i * 68),
+          vy: (i % 2 === 0 ? -1 : 1) * (40 + (i % 3) * 24),
+          radius: 30 + (i % 2) * 14,
+          damage: 9,
+          knockbackX: f.facing * 310,
+          knockbackY: -260,
+          ttl: 2.2,
+          piercing: false,
           dotInterval: 0,
-          label: qt,
-          color: idx % 2 === 0 ? '#DC2626' : '#7C3AED',
-          secondaryColor: '#FDE047',
-          confuseDuration: 2.0,
+          label: i === 0 ? 'BONG BÓNG!' : undefined,
+          color: i % 2 === 0 ? '#EC4899' : '#67E8F9',
+          secondaryColor: '#FFFFFF',
+          confuseDuration: 1.3,
+          homing: i % 2 === 1,
         });
-      });
+      }
       break;
     }
     case 'bu_ngao': {
@@ -1649,8 +1656,8 @@ function stepFighter(
         f.actionHitApplied = true;
         if (Math.abs(opp.x - f.x) <= 120 && Math.abs(opp.y - f.y) <= 100) {
           applyDamage(state, f.slot, opp, 12, f.facing * 300, -220, false, {
-            callout: 'BỊ LỪA RỒI!',
-            color: '#A855F7',
+            callout: 'BAY RỒI ANH ƠI!',
+            color: '#F472B6',
             confuse: 1.2,
           });
         }
@@ -2163,7 +2170,9 @@ function stepProjectiles(state: MatchState, dt: number): void {
           guardBreak: p.kind === 'boss_question',
           callout:
             p.kind === 'boss_question'
-              ? 'PHÁ GIÁP KPI!'
+              ? 'PHÁ GIÁP VÉ BAY!'
+              : p.kind === 'bubble_orb'
+                ? 'BỤP! BONG BÓNG!'
               : p.kind === 'cow_charge'
               ? 'BÒ HÚC BAY!'
               : p.kind === 'lottery_ticket'

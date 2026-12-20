@@ -158,6 +158,17 @@ test('every fighter skill1, skill2, and ultimate executes cleanly and produces d
     stepMatch(state, [{ ...emptyInput(), ult: true }, emptyInput()], 1 / 60);
     assert.equal(state.fighters[0].energy, 0, `${spec.name} ult should spend 100 energy`);
     assert.ok(state.ultFlashTimer > 0, `${spec.name} ult should trigger ult flash`);
+
+    if (spec.id === 'james_jesp') {
+      assert.equal(spec.skill1.name, 'Đi Lồm');
+      assert.equal(spec.skill2.name, 'E đặt vé r anh ơi');
+      assert.equal(spec.ultimate.name, 'Tới ngày');
+      for (let i = 0; i < 60; i++) {
+        stepMatch(state, [emptyInput(), emptyInput()], 1 / 60);
+      }
+      assert.equal(state.fighters[0].specialForm, 'princess', 'James Jesp ult should transform into princess');
+      assert.ok(state.projectiles.some((p) => p.kind === 'bubble_orb'), 'James Jesp ult should spawn bubble orbs');
+    }
   }
 });
 

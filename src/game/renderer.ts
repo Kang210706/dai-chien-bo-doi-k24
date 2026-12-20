@@ -799,6 +799,38 @@ function drawFighterBody(
     ctx.restore();
   }
 
+  // Công Chúa Bong Bóng (James Jesp Ultimate Transformation!) — shimmering bubble aura + orbiting bubbles!
+  const isPrincess = opts.specialForm === 'princess';
+  if (isPrincess) {
+    ctx.save();
+    const bp = 1 + Math.sin(opts.timeSec * 8) * 0.04;
+    ctx.fillStyle = 'rgba(244, 114, 182, 0.16)';
+    ctx.strokeStyle = '#F9A8D4';
+    ctx.lineWidth = 3.5;
+    ctx.beginPath();
+    ctx.arc(0, -66, 62 * bp, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.78)';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(0, -66, 52 * bp, Math.PI * 1.15, Math.PI * 1.55);
+    ctx.stroke();
+    for (let i = 0; i < 4; i++) {
+      const a = opts.timeSec * 2.8 + (i * Math.PI) / 2;
+      const bx = Math.cos(a) * 66;
+      const by = -68 + Math.sin(a * 1.4) * 34;
+      ctx.fillStyle = i % 2 === 0 ? 'rgba(249, 168, 212, 0.55)' : 'rgba(103, 232, 249, 0.55)';
+      ctx.strokeStyle = '#FFFFFF';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.arc(bx, by, 7 + (i % 2) * 3, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
   if (opts.speedBuff) {
     ctx.save();
     ctx.strokeStyle = 'rgba(56, 189, 248, 0.7)';
@@ -1143,6 +1175,45 @@ function drawFighterBody(
     ctx.fillRect(-20, headY - 11, 40, 4.5);
   }
 
+  // Công Chúa Bong Bóng golden tiara + pink heart jewel + flared pink tutu skirt!
+  if (isPrincess) {
+    ctx.save();
+    // Tiara crown on head
+    ctx.fillStyle = '#FDE047';
+    ctx.strokeStyle = '#BE185D';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(-15, headY - 19);
+    ctx.lineTo(-17, headY - 34);
+    ctx.lineTo(-7, headY - 26);
+    ctx.lineTo(0, headY - 39);
+    ctx.lineTo(7, headY - 26);
+    ctx.lineTo(17, headY - 34);
+    ctx.lineTo(15, headY - 19);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    // Pink gem center
+    ctx.fillStyle = '#EC4899';
+    ctx.beginPath();
+    ctx.arc(0, headY - 25, 3.6, 0, Math.PI * 2);
+    ctx.fill();
+    // Flared pink princess tutu skirt
+    ctx.fillStyle = 'rgba(244, 114, 182, 0.92)';
+    ctx.strokeStyle = '#FCE7F3';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(-24, hipY - 12);
+    ctx.lineTo(-40, hipY + 14);
+    ctx.quadraticCurveTo(-20, hipY + 24, 0, hipY + 16);
+    ctx.quadraticCurveTo(20, hipY + 24, 40, hipY + 14);
+    ctx.lineTo(24, hipY - 12);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  }
+
   // Expressive Eyes, Highlights & Eyebrows
   const isBlinking = opts.action === 'idle' && Math.sin(opts.timeSec * 1.9 + (spec.heightCm % 7)) > 0.96;
   ctx.fillStyle = '#0F172A';
@@ -1454,22 +1525,48 @@ function drawFighterBody(
     ctx.stroke();
     ctx.restore();
   } else if (fighterId === 'james_jesp') {
-    // Purple slick megaphone / hype prop for James Jesp
-    ctx.save();
-    ctx.translate(handX + 2, handY);
-    ctx.rotate(-0.2);
-    ctx.fillStyle = '#7C3AED';
-    ctx.strokeStyle = '#0F172A';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(-2, -3);
-    ctx.lineTo(18, -11);
-    ctx.lineTo(18, 9);
-    ctx.lineTo(-2, 3);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-    ctx.restore();
+    if (isPrincess) {
+      // Magical pink star wand for Công Chúa Bong Bóng!
+      ctx.save();
+      ctx.translate(handX + 2, handY);
+      ctx.rotate(-0.45);
+      ctx.strokeStyle = '#FBCFE8';
+      ctx.lineWidth = 3.2;
+      ctx.beginPath();
+      ctx.moveTo(0, 6);
+      ctx.lineTo(22, -16);
+      ctx.stroke();
+      ctx.fillStyle = '#FDE047';
+      ctx.strokeStyle = '#EC4899';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(24, -18, 7.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#EC4899';
+      ctx.font = '900 11px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('★', 24, -17.5);
+      ctx.restore();
+    } else {
+      // Purple slick megaphone / hype prop for James Jesp
+      ctx.save();
+      ctx.translate(handX + 2, handY);
+      ctx.rotate(-0.2);
+      ctx.fillStyle = '#7C3AED';
+      ctx.strokeStyle = '#0F172A';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(-2, -3);
+      ctx.lineTo(18, -11);
+      ctx.lineTo(18, 9);
+      ctx.lineTo(-2, 3);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
   } else if (fighterId === 'thu_nginh') {
     // Rising neon green comic stink wisps around Thụ Nginh
     ctx.save();
@@ -1862,8 +1959,8 @@ function drawProjectile(ctx: CanvasRenderingContext2D, p: ProjectileState, timeS
       break;
     }
     case 'boss_question': {
-      // James Jesp's Guard-Breaking Red KPI Folder Wave!
-      const w = 156;
+      // James Jesp's Guard-Breaking Flight Ticket ("E đặt vé r anh ơi!")
+      const w = 166;
       const h = 44;
       ctx.fillStyle = '#991B1B';
       ctx.strokeStyle = '#FDE047';
@@ -1875,7 +1972,36 @@ function drawProjectile(ctx: CanvasRenderingContext2D, p: ProjectileState, timeS
       ctx.font = '800 15px "Barlow Condensed", sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(p.label ?? 'TĂNG LƯƠNG CHƯA?', 0, 1);
+      ctx.fillText(p.label ?? 'E ĐẶT VÉ R ANH ƠI!', 0, 1);
+      break;
+    }
+    case 'bubble_orb': {
+      // Glossy iridescent soap bubble shot by Công Chúa Bong Bóng!
+      const r = p.radius * (0.94 + Math.sin(timeSec * 12 + p.id) * 0.08);
+      ctx.fillStyle = p.color === '#67E8F9' ? 'rgba(103, 232, 249, 0.34)' : 'rgba(244, 114, 182, 0.36)';
+      ctx.strokeStyle = p.color;
+      ctx.lineWidth = 3.2;
+      ctx.beginPath();
+      ctx.arc(0, 0, r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      // White glossy crescent highlight
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.9)';
+      ctx.lineWidth = 3.5;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 0.72, Math.PI * 1.12, Math.PI * 1.56);
+      ctx.stroke();
+      ctx.fillStyle = '#FFFFFF';
+      ctx.beginPath();
+      ctx.arc(-r * 0.34, -r * 0.34, Math.max(2.5, r * 0.12), 0, Math.PI * 2);
+      ctx.fill();
+      if (p.label) {
+        ctx.fillStyle = '#FCE7F3';
+        ctx.font = '800 14px "Barlow Condensed", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(p.label, 0, -r - 8);
+      }
       break;
     }
     case 'lie_bubble':
@@ -3493,7 +3619,7 @@ const ENTRANCE_LINES: Record<FighterId, string> = {
   thu_nginh: 'TỦM! DỌN ĐƯỜNG BẰNG KHÓI XANH!',
   chanh_tho: 'EVO SL — VÈO QUA MÀN!',
   bo_khang: 'ÙM BÒ! MUA VÉ SỐ CHIỀU NAY!',
-  james_jesp: 'MÔ TÊ RĂNG RỨA HẢ SẾP?!',
+  james_jesp: 'E ĐẶT VÉ R ANH ƠI!',
   bu_ngao: 'LỐP XE QUÁI VẬT XUẤT KÍCH!',
   dat_mit: 'ÔNG NỘI ĐẨY XE NÔI TỚI ĐÂY!',
   than_lan: 'BÙM! MIỆNG NỔ NHƯ PHÁO!',

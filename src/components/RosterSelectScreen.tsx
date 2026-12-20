@@ -10,7 +10,7 @@ const ROLE_LABELS: Record<FighterId, string> = {
   thu_nginh: 'Độc Tốc · Kiểm Soát',
   chanh_tho: 'Tốc Độ · Đột Kích',
   bo_khang: 'Chăn Bò · Vé Số',
-  james_jesp: 'Khống Chế · Phá Giáp',
+  james_jesp: 'Đi Lồm · Bong Bóng',
   bu_ngao: 'Đỡ Đòn · Húc Điên',
   dat_mit: 'Hồi Máu · Chăm Cháu',
   than_lan: 'Bom Nổ · Đặt Mìn',

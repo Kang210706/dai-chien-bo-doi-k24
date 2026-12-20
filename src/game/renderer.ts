@@ -398,6 +398,7 @@ function drawStageBackdrop(
 
 let lastFloorGradCtx: CanvasRenderingContext2D | null = null;
 let cachedFightGlow: CanvasGradient | null = null;
+let cachedBeamGrad: CanvasGradient | null = null;
 let cachedFloorGrad: CanvasGradient | null = null;
 
 function drawArenaFloor(
@@ -474,6 +475,10 @@ function drawArenaFloor(
     cachedFloorGrad.addColorStop(0, '#334155');
     cachedFloorGrad.addColorStop(0.16, '#1E293B');
     cachedFloorGrad.addColorStop(1, '#0B1120');
+    cachedBeamGrad = ctx.createLinearGradient(0, -250, 0, 12);
+    cachedBeamGrad.addColorStop(0, 'rgba(253, 224, 71, 0)');
+    cachedBeamGrad.addColorStop(0.6, 'rgba(253, 224, 71, 0.22)');
+    cachedBeamGrad.addColorStop(1, 'rgba(253, 224, 71, 0.42)');
   }
   ctx.fillStyle = cachedFightGlow;
   ctx.fillRect(-160, GROUND_Y - 210, ARENA_WIDTH + 320, 216);
@@ -2517,18 +2522,17 @@ export function renderMatchFrame(
     // Unmistakable golden spotlight column + rim halo directly on YOUR fighter
     if (isMe && !renderOpts?.hideCallouts) {
       ctx.save();
-      const beam = ctx.createLinearGradient(0, f.y - 250, 0, f.y + 12);
-      beam.addColorStop(0, 'rgba(253, 224, 71, 0)');
-      beam.addColorStop(0.6, 'rgba(253, 224, 71, 0.22)');
-      beam.addColorStop(1, 'rgba(253, 224, 71, 0.42)');
-      ctx.fillStyle = beam;
-      ctx.beginPath();
-      ctx.moveTo(f.x - 32, f.y - 250);
-      ctx.lineTo(f.x + 32, f.y - 250);
-      ctx.lineTo(f.x + 70, f.y + 12);
-      ctx.lineTo(f.x - 70, f.y + 12);
-      ctx.closePath();
-      ctx.fill();
+      ctx.translate(f.x, f.y);
+      if (cachedBeamGrad) {
+        ctx.fillStyle = cachedBeamGrad;
+        ctx.beginPath();
+        ctx.moveTo(-32, -250);
+        ctx.lineTo(32, -250);
+        ctx.lineTo(70, 12);
+        ctx.lineTo(-70, 12);
+        ctx.closePath();
+        ctx.fill();
+      }
 
       // Soft warm body rim oval behind local fighter so you NEVER lose track of yourself!
       const rimPulse = 1 + Math.sin(timeSec * 6) * 0.05;
@@ -2536,7 +2540,7 @@ export function renderMatchFrame(
       ctx.strokeStyle = 'rgba(255, 255, 255, 0.65)';
       ctx.lineWidth = 2.5;
       ctx.beginPath();
-      ctx.ellipse(f.x, f.y - 68, 48 * rimPulse, 74 * rimPulse, 0, 0, Math.PI * 2);
+      ctx.ellipse(0, -68, 48 * rimPulse, 74 * rimPulse, 0, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
       ctx.restore();

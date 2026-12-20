@@ -192,6 +192,8 @@ export default function App() {
   const lastSentOnlineInputRef = useRef<InputState>(emptyInput());
   const socketRef = useRef<RoomSocketClient | null>(null);
   const onlineTargetRef = useRef<{ x: number; y: number }[]>([]);
+  const predictedActionUntilRef = useRef<number>(0);
+  const localComboChainRef = useRef<number>(0);
   const entranceTimerRef = useRef<number>(0);
   const entranceFighterRef = useRef<FighterId>('bo_khang');
   const lowQualityRef = useRef<boolean>(false);
@@ -356,6 +358,7 @@ export default function App() {
           } else {
             setScreen('lobby');
           }
+          client.send({ type: 'client_ping', ts: performance.now() });
           return;
         }
         if (msg.type === 'room_update') {
@@ -393,12 +396,14 @@ export default function App() {
 
           // First frame or phase change: snap cleanly
           if (msg.state.phase !== prevPhase || msg.state.tick <= 2 || prevFighters.length !== msg.state.fighters.length) {
+            predictedActionUntilRef.current = 0;
             matchRef.current = msg.state;
           } else {
-            // Smooth reconciliation for ALL slots (no local rubber-band stutter, smooth 2v2 opponents!)
+            // Smooth reconciliation for ALL slots (0ms local action prediction + smooth remote dead-reckoning!)
             const nextState = msg.state;
+            const nowMs = performance.now();
             for (let i = 0; i < nextState.fighters.length; i++) {
-              const prev = prevFighters[i];
+              const prev = prevFighters.find((pf) => pf.slot === nextState.fighters[i].slot);
               const cur = nextState.fighters[i];
               if (!prev) continue;
               const driftX = Math.abs(cur.x - prev.x);
@@ -406,16 +411,38 @@ export default function App() {
               if (cur.slot === mySlot) {
                 // Preserve local prevInput so server snapshots never cause phantom double-jumps!
                 cur.prevInput = prev.prevInput;
-                // Wide mobile-4G tolerance prevents rubber-band snaps while smoothly correcting drift
-                if (driftX < 140 && driftY < 110 && (cur.action === 'idle' || cur.action === 'walk' || cur.action === 'jump')) {
-                  cur.x = prev.x + (cur.x - prev.x) * 0.09;
-                  cur.y = prev.y + (cur.y - prev.y) * 0.12;
-                  cur.vy = prev.vy + (cur.vy - prev.vy) * 0.2;
+                if (cur.action === 'hurt' || cur.action === 'ko' || cur.action === 'victory') {
+                  predictedActionUntilRef.current = 0;
+                } else if (cur.action === prev.action && (cur.action === 'dash' || cur.action === 'attack' || cur.action === 'skill1' || cur.action === 'skill2')) {
+                  // Server confirmed our predicted action — release lock smoothly!
+                  predictedActionUntilRef.current = 0;
+                } else if (
+                  nowMs < predictedActionUntilRef.current &&
+                  (cur.action === 'idle' || cur.action === 'walk' || cur.action === 'jump' || cur.action === 'block') &&
+                  (prev.action === 'dash' || prev.action === 'attack' || prev.action === 'skill1' || prev.action === 'skill2')
+                ) {
+                  // Keep local swing/dash/skill playing smoothly while stale snapshot catches up at high ping!
+                  cur.action = prev.action;
+                  cur.actionTimer = prev.actionTimer;
+                  cur.actionDuration = prev.actionDuration;
+                  cur.comboStep = prev.comboStep;
+                  cur.squashX = prev.squashX;
+                  cur.squashY = prev.squashY;
+                  if (driftX < 180 && driftY < 130) {
+                    cur.x = prev.x + (cur.x - prev.x) * 0.08;
+                    cur.y = prev.y + (cur.y - prev.y) * 0.1;
+                    cur.vx = prev.vx;
+                  }
+                } else if (driftX < 160 && driftY < 120 && (cur.action === 'idle' || cur.action === 'walk' || cur.action === 'jump' || cur.action === 'block')) {
+                  cur.x = prev.x + (cur.x - prev.x) * 0.08;
+                  cur.y = prev.y + (cur.y - prev.y) * 0.1;
+                  cur.vy = prev.vy + (cur.vy - prev.vy) * 0.18;
                   cur.walkCycle = prev.walkCycle;
                 }
-              } else if (driftX < 200 && driftY < 200) {
-                cur.x = prev.x + (cur.x - prev.x) * 0.3;
-                cur.y = prev.y + (cur.y - prev.y) * 0.3;
+              } else if (driftX < 220 && driftY < 220) {
+                // Blend gently without dragging opponents backward during fast movement
+                cur.x = prev.x + (cur.x - prev.x) * 0.55;
+                cur.y = prev.y + (cur.y - prev.y) * 0.55;
               }
             }
             matchRef.current = nextState;
@@ -616,7 +643,7 @@ export default function App() {
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
-    const ctx = canvas.getContext('2d', { alpha: false });
+    const ctx = canvas.getContext('2d', { alpha: false, desynchronized: true });
     if (!ctx) return;
 
     let width = window.innerWidth;
@@ -632,7 +659,7 @@ export default function App() {
       if (cores <= 2 || mem <= 2) {
         lowQualityRef.current = true;
       }
-      const dprCap = lowQualityRef.current ? 1 : isPhoneSize ? 1.75 : 2;
+      const dprCap = lowQualityRef.current ? 1 : isPhoneSize ? 1.5 : 2;
       const dpr = Math.min(window.devicePixelRatio || 1, dprCap);
       canvas.width = Math.round(width * dpr);
       canvas.height = Math.round(height * dpr);
@@ -710,7 +737,7 @@ export default function App() {
           const [localInput] = readLocalInputs();
           onlineSendAccum += dt;
           pingAccum += dt;
-          if (pingAccum >= 2.0) {
+          if (pingAccum >= 1.5) {
             pingAccum = 0;
             socketRef.current?.send({ type: 'client_ping', ts: performance.now() });
           }
@@ -720,43 +747,115 @@ export default function App() {
             socketRef.current?.send({ type: 'input', input: localInput });
           }
 
-          // Full silky 0ms client-side prediction for local fighter + native-Hz glide for opponents & projectiles!
+          // Full silky 0ms client-side prediction (move, jump, double-jump, dash, block, 3-hit attack, skills!) + remote dead-reckoning!
           const mySlot = onlineSlotRef.current;
           const targetPositions = onlineTargetRef.current;
+          const lockMs = Math.min(280, Math.max(95, (pingMsRef.current ?? 110) * 1.15));
+          localComboChainRef.current = Math.max(0, localComboChainRef.current - dt);
           if (state.phase === 'fighting' && (state.ultIntroTimer ?? 0) <= 0) {
-            const remoteLerp = 1 - Math.exp(-18 * dt);
+            const remoteLerp = 1 - Math.exp(-20 * dt);
+            const squashDamp = 1 - Math.exp(-16 * dt);
             for (let i = 0; i < state.fighters.length; i++) {
               const f = state.fighters[i];
+              f.squashX += (1 - f.squashX) * squashDamp;
+              f.squashY += (1 - f.squashY) * squashDamp;
               if (f.slot === mySlot) {
-                if (f.action === 'idle' || f.action === 'walk' || f.action === 'jump') {
-                  const spec = getFighterSpec(f.fighterId);
-                  const effInput = f.confuseTimer > 0
-                    ? { ...localInput, left: localInput.right, right: localInput.left }
-                    : localInput;
-                  const moveDir = (effInput.right ? 1 : 0) - (effInput.left ? 1 : 0);
-                  const speedMult = (f.speedBuffTimer > 0 ? 1.42 : 1) * (f.slowTimer > 0 ? 0.58 : 1);
-                  const targetVx = moveDir !== 0 && !(f.hypnotizeTimer && f.hypnotizeTimer > 0)
-                    ? moveDir * spec.moveSpeed * speedMult
-                    : 0;
-                  f.vx += (targetVx - f.vx) * (1 - Math.exp(-26 * dt));
-                  if (Math.abs(f.vx) < 4) f.vx = 0;
+                const spec = getFighterSpec(f.fighterId);
+                const effInput = f.confuseTimer > 0
+                  ? { ...localInput, left: localInput.right, right: localInput.left }
+                  : localInput;
+                const jumpJust = effInput.jump && !f.prevInput.jump;
+                const dashJust = effInput.dash && !f.prevInput.dash;
+                const atkJust = effInput.attack && !f.prevInput.attack;
+                const s1Just = effInput.skill1 && !f.prevInput.skill1;
+                const s2Just = effInput.skill2 && !f.prevInput.skill2;
 
-                  const jumpJustPressed = effInput.jump && !f.prevInput.jump;
-                  if (effInput.jump && f.grounded) {
-                    f.vy = -spec.jumpForce;
-                    f.grounded = false;
-                    f.doubleJumpUsed = false;
-                    f.flipTimer = 0;
-                    f.action = 'jump';
-                  } else if (jumpJustPressed && !f.grounded && !f.doubleJumpUsed) {
-                    f.vy = -spec.jumpForce * 0.96;
-                    f.doubleJumpUsed = true;
-                    f.flipTimer = 0.44;
-                    f.action = 'jump';
+                if (f.actionTimer > 0 && (f.action === 'dash' || f.action === 'attack' || f.action === 'skill1' || f.action === 'skill2')) {
+                  f.actionTimer = Math.max(0, f.actionTimer - dt);
+                  if (f.actionTimer === 0) {
+                    f.action = f.grounded ? 'idle' : 'jump';
                   }
-                  f.prevInput.jump = effInput.jump;
-                  f.flipTimer = Math.max(0, (f.flipTimer ?? 0) - dt);
+                }
 
+                const canPredictAct =
+                  f.action === 'idle' || f.action === 'walk' || f.action === 'jump' || f.action === 'block';
+                const canCancelAtk = f.action === 'attack' && f.actionDuration > 0 && f.actionTimer < f.actionDuration * 0.55;
+
+                if ((canPredictAct || canCancelAtk) && !(f.hypnotizeTimer && f.hypnotizeTimer > 0)) {
+                  if (s1Just && f.cdSkill1 <= 0) {
+                    f.action = 'skill1';
+                    f.actionDuration = 0.42;
+                    f.actionTimer = 0.42;
+                    f.squashX = 1.18;
+                    f.squashY = 0.86;
+                    if (!f.grounded) f.vy = Math.min(f.vy, -135);
+                    predictedActionUntilRef.current = now + lockMs;
+                  } else if (s2Just && f.cdSkill2 <= 0) {
+                    f.action = 'skill2';
+                    f.actionDuration = 0.42;
+                    f.actionTimer = 0.42;
+                    f.squashX = 1.16;
+                    f.squashY = 0.88;
+                    if (!f.grounded) f.vy = Math.min(f.vy, -110);
+                    predictedActionUntilRef.current = now + lockMs;
+                  } else if (canPredictAct && atkJust) {
+                    const nextStep = !f.grounded ? 2 : localComboChainRef.current <= 0 ? 0 : (f.comboStep + 1) % 3;
+                    f.comboStep = nextStep;
+                    localComboChainRef.current = 2.0;
+                    f.action = 'attack';
+                    f.actionDuration = nextStep === 2 ? 0.4 : nextStep === 1 ? 0.28 : 0.24;
+                    f.actionTimer = f.actionDuration;
+                    f.vx = f.facing * (nextStep === 2 ? 250 : nextStep === 1 ? 165 : 130);
+                    f.squashX = nextStep === 2 ? 1.22 : 1.14;
+                    f.squashY = nextStep === 2 ? 0.84 : 0.92;
+                    if (!f.grounded) f.vy = Math.max(f.vy, 380);
+                    predictedActionUntilRef.current = now + lockMs;
+                  } else if (canPredictAct && dashJust && f.cdDash <= 0) {
+                    const dir: 1 | -1 = effInput.right ? 1 : effInput.left ? -1 : f.facing;
+                    f.facing = dir;
+                    f.action = 'dash';
+                    f.actionDuration = 0.22;
+                    f.actionTimer = 0.22;
+                    f.vx = dir * 720;
+                    f.squashX = 1.24;
+                    f.squashY = 0.82;
+                    predictedActionUntilRef.current = now + lockMs;
+                  } else if (canPredictAct && effInput.block && f.grounded) {
+                    f.action = 'block';
+                    f.vx *= Math.exp(-18 * dt);
+                  } else if (canPredictAct) {
+                    const moveDir = (effInput.right ? 1 : 0) - (effInput.left ? 1 : 0);
+                    const speedMult = (f.speedBuffTimer > 0 ? 1.42 : 1) * (f.slowTimer > 0 ? 0.58 : 1);
+                    const targetVx = moveDir !== 0 ? moveDir * spec.moveSpeed * speedMult : 0;
+                    f.vx += (targetVx - f.vx) * (1 - Math.exp(-26 * dt));
+                    if (Math.abs(f.vx) < 4) f.vx = 0;
+
+                    if (effInput.jump && f.grounded) {
+                      f.vy = -spec.jumpForce;
+                      f.grounded = false;
+                      f.doubleJumpUsed = false;
+                      f.flipTimer = 0;
+                      f.action = 'jump';
+                    } else if (jumpJust && !f.grounded && !f.doubleJumpUsed) {
+                      f.vy = -spec.jumpForce * 0.96;
+                      f.doubleJumpUsed = true;
+                      f.flipTimer = 0.44;
+                      f.action = 'jump';
+                    }
+                  }
+                }
+
+                f.prevInput.jump = effInput.jump;
+                f.prevInput.dash = effInput.dash;
+                f.prevInput.attack = effInput.attack;
+                f.prevInput.skill1 = effInput.skill1;
+                f.prevInput.skill2 = effInput.skill2;
+                f.flipTimer = Math.max(0, (f.flipTimer ?? 0) - dt);
+
+                if (f.action === 'idle' || f.action === 'walk' || f.action === 'jump' || f.action === 'dash' || f.action === 'attack') {
+                  if (f.action === 'attack' && f.grounded) {
+                    f.vx *= Math.exp(-10 * dt);
+                  }
                   const prevY = f.y;
                   f.x = Math.max(ARENA_LEFT, Math.min(ARENA_RIGHT, f.x + f.vx * dt));
                   if (!f.grounded) {
@@ -781,17 +880,20 @@ export default function App() {
                       f.doubleJumpUsed = false;
                       f.flipTimer = 0;
                     }
-                  } else {
+                  } else if (f.action === 'idle' || f.action === 'walk') {
                     f.walkCycle += Math.abs(f.vx * dt) * 0.065;
                     f.action = Math.abs(f.vx) > 10 ? 'walk' : 'idle';
                   }
                 }
               } else {
                 const tf = targetPositions[i];
-                if (tf && Math.abs(tf.x - f.x) < 180 && Math.abs(tf.y - f.y) < 180) {
-                  f.x += (tf.x - f.x) * remoteLerp;
-                  f.y += (tf.y - f.y) * remoteLerp;
-                  f.walkCycle += Math.abs(f.vx * dt) * 0.05;
+                // Velocity dead-reckoning + smooth exponential catch-up for buttery opponents even at 200ms!
+                const exX = Math.max(ARENA_LEFT, Math.min(ARENA_RIGHT, f.x + f.vx * dt * 0.65));
+                const exY = Math.min(GROUND_Y, f.y + f.vy * dt * 0.45);
+                if (tf && Math.abs(tf.x - f.x) < 220 && Math.abs(tf.y - f.y) < 220) {
+                  f.x = exX + (tf.x - exX) * remoteLerp;
+                  f.y = exY + (tf.y - exY) * remoteLerp;
+                  f.walkCycle += Math.abs(f.vx * dt) * 0.055;
                 }
               }
             }
@@ -1162,7 +1264,7 @@ export default function App() {
         touchLatchRef.current[key] = performance.now() + 80;
         // Instant 0ms local visual squash feedback on tap
         const slot = modeRef.current === 'online' && onlineSlotRef.current !== null ? onlineSlotRef.current : 0;
-        const f = matchRef.current.fighters[slot];
+        const f = matchRef.current.fighters.find((ft) => ft.slot === slot);
         if (f && matchRef.current.phase === 'fighting') {
           f.squashX = 1.12;
           f.squashY = 0.9;

@@ -79,12 +79,12 @@ export function RosterSelectScreen({
   const canEditMap = !isOnline || onlineSlot === 0;
 
   const [p1Locked, setP1Locked] = useState(false);
-  const [p2Locked, setP2Locked] = useState(mode === 'ai');
+  const [p2Locked, setP2Locked] = useState(false);
 
   useEffect(() => {
     if (!isOnline) {
       setP1Locked(false);
-      setP2Locked(mode === 'ai');
+      setP2Locked(false);
     }
   }, [isOnline, mode]);
 
@@ -171,7 +171,7 @@ export function RosterSelectScreen({
       name: 'P1 (Bạn)',
       sub: getFighterSpec(p1Id).name,
       fighterId: p1Id,
-      locked: p1Locked,
+      locked: mode === 'ai' ? false : p1Locked,
       isMe: activePickSlot === 0,
     });
     redEntries.push({
@@ -179,8 +179,8 @@ export function RosterSelectScreen({
       name: mode === 'ai' ? 'Máy (AI)' : 'Người chơi 2',
       sub: getFighterSpec(p2Id).name,
       fighterId: p2Id,
-      locked: mode === 'ai' ? true : p2Locked,
-      isMe: mode === 'local' && activePickSlot === 1,
+      locked: mode === 'ai' ? false : p2Locked,
+      isMe: (mode === 'local' || mode === 'ai') && activePickSlot === 1,
     });
   }
 
@@ -196,7 +196,7 @@ export function RosterSelectScreen({
       ? `Phòng ${onlineRoom.code} · Đã khóa ${lockedOnline}/${totalOnline}${!canEditMap ? ' · Chủ phòng chọn map' : ''}`
       : mode === 'local'
         ? activePickSlot === 0 ? 'P1 đang chọn tướng...' : 'P2 đang chọn tướng...'
-        : 'Chọn tướng & map đấu trước khi ra trận!';
+        : activePickSlot === 1 ? 'Đang chọn tướng cho Máy (AI) — bấm Team Xanh để đổi lại!' : 'Đang chọn tướng cho P1 — bấm Máy (AI) để đổi tướng AI!';
 
   return (
     <div
@@ -276,7 +276,7 @@ export function RosterSelectScreen({
                   {myTeamLive === 0 ? 'Đang ở đây' : 'Vào Xanh'}
                 </button>
               )}
-              {mode === 'local' && (
+              {(mode === 'local' || mode === 'ai') && (
                 <button
                   type="button"
                   onClick={() => onChangePickSlot(0)}
@@ -292,7 +292,13 @@ export function RosterSelectScreen({
               {blueEntries.map((entry) => (
                 <div
                   key={entry.key}
+                  onClick={!isOnline ? () => onChangePickSlot(0) : undefined}
+                  role={!isOnline ? 'button' : undefined}
+                  tabIndex={!isOnline ? 0 : undefined}
+                  onKeyDown={!isOnline ? (e) => { if (e.key === 'Enter' || e.key === ' ') onChangePickSlot(0); } : undefined}
                   className={`flex items-center gap-2 p-1.5 rounded-xl border ${
+                    !isOnline ? 'cursor-pointer hover:border-[#C8AA6E]/80' : ''
+                  } ${
                     entry.isMe
                       ? 'bg-sky-900/55 border-[#C8AA6E]'
                       : 'bg-[#061820]/85 border-sky-500/25'
@@ -439,7 +445,7 @@ export function RosterSelectScreen({
                   >
                     {myTeamLive === 1 ? 'Đang ở đây' : 'Vào Đỏ'}
                   </button>
-                ) : mode === 'local' ? (
+                ) : mode === 'local' || mode === 'ai' ? (
                   <button
                     type="button"
                     onClick={() => onChangePickSlot(1)}
@@ -447,7 +453,7 @@ export function RosterSelectScreen({
                       activePickSlot === 1 ? 'bg-rose-600 border-rose-200 text-white' : 'bg-[#091A22] border-slate-700 text-slate-300'
                     }`}
                   >
-                    Chọn P2
+                    {mode === 'ai' ? 'Chọn AI' : 'Chọn P2'}
                   </button>
                 ) : <span />}
                 <span className="text-[11px] font-extrabold uppercase tracking-wider text-rose-300">
@@ -458,7 +464,13 @@ export function RosterSelectScreen({
                 {redEntries.map((entry) => (
                   <div
                     key={entry.key}
+                    onClick={!isOnline ? () => onChangePickSlot(1) : undefined}
+                    role={!isOnline ? 'button' : undefined}
+                    tabIndex={!isOnline ? 0 : undefined}
+                    onKeyDown={!isOnline ? (e) => { if (e.key === 'Enter' || e.key === ' ') onChangePickSlot(1); } : undefined}
                     className={`flex items-center flex-row-reverse text-right gap-2 p-1.5 rounded-xl border ${
+                      !isOnline ? 'cursor-pointer hover:border-[#C8AA6E]/80' : ''
+                    } ${
                       entry.isMe
                         ? 'bg-rose-900/55 border-[#C8AA6E]'
                         : 'bg-[#061820]/85 border-rose-500/25'

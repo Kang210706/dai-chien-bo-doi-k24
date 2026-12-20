@@ -1901,9 +1901,83 @@ function resolveFighterPushApart(f0: FighterState, f1: FighterState): void {
   }
 }
 
+function projectilePower(p: ProjectileState): number {
+  if (p.kind === 'fart_cloud') return Math.max(10, p.damage * 2.2);
+  if (
+    p.kind === 'mega_scissor' ||
+    p.kind === 'fart_tsunami' ||
+    p.kind === 'sonic_beam' ||
+    p.kind === 'lie_tornado' ||
+    p.kind === 'tire_shockwave'
+  ) {
+    return p.damage * 1.45;
+  }
+  return p.piercing ? p.damage * 1.25 : p.damage;
+}
+
+function isMeleeClashAction(f: FighterState): boolean {
+  if (f.actionHitApplied || f.actionDuration <= 0) return false;
+  const progress = 1 - f.actionTimer / f.actionDuration;
+  if (progress < 0.16 || progress > 0.72) return false;
+  if (f.action === 'attack') return true;
+  if (
+    f.action === 'skill1' &&
+    (f.fighterId === 'chi_nho' ||
+      f.fighterId === 'chanh_tho' ||
+      f.fighterId === 'bu_ngao' ||
+      f.fighterId === 'dat_mit' ||
+      f.fighterId === 'lay')
+  ) {
+    return true;
+  }
+  return false;
+}
+
+function resolveMeleeClashes(state: MatchState): void {
+  for (let i = 0; i < state.fighters.length; i++) {
+    const a = state.fighters[i];
+    if (!isMeleeClashAction(a) || a.action === 'ko') continue;
+    const teamA = a.team ?? teamOf(a.slot);
+    const specA = getFighterSpec(a.fighterId);
+    for (let j = i + 1; j < state.fighters.length; j++) {
+      const b = state.fighters[j];
+      if (!isMeleeClashAction(b) || b.action === 'ko') continue;
+      const teamB = b.team ?? teamOf(b.slot);
+      if (teamA === teamB) continue;
+      const specB = getFighterSpec(b.fighterId);
+      const reach = Math.max(specA.attackRange, specB.attackRange) + 26;
+      const dx = b.x - a.x;
+      if (Math.abs(dx) <= reach && Math.abs(b.y - a.y) <= 96) {
+        const aFacesB = dx * a.facing >= -24;
+        const bFacesA = -dx * b.facing >= -24;
+        if (!aFacesB || !bFacesA) continue;
+        a.actionHitApplied = true;
+        b.actionHitApplied = true;
+        a.actionTimer = Math.min(a.actionTimer, 0.12);
+        b.actionTimer = Math.min(b.actionTimer, 0.12);
+        const dir = dx >= 0 ? 1 : -1;
+        a.vx = -dir * 260;
+        b.vx = dir * 260;
+        a.squashX = 0.86;
+        a.squashY = 1.16;
+        b.squashX = 0.86;
+        b.squashY = 1.16;
+        const mx = (a.x + b.x) * 0.5;
+        const my = Math.min(a.y, b.y) - 74;
+        emitEvent(state, 'clash', mx, my, a.slot, '#FDE047', 1.3);
+        addCallout(state, mx, my - 46, 'ĐỌ ĐÒN!', '#FDE047', 0.85, 1.2);
+        state.hitstopTimer = Math.max(state.hitstopTimer, 0.045);
+        state.shakeTrauma = clamp(state.shakeTrauma + 0.34, 0, 1);
+        state.crowdExcitement = Math.min(1, (state.crowdExcitement ?? 0) + 0.4);
+      }
+    }
+  }
+}
+
 function stepProjectiles(state: MatchState, dt: number): void {
-  // Opposing projectile Clash! Mid-air collision sparks, shockwave, and hype callout!
+  // Opposing projectile Clash & Cancellation! Similar power cancels both; stronger cuts through with reduced power!
   const clashedIds = new Set<number>();
+  const windClearKinds = new Set<ProjectileKind>(['wind_gust', 'disco_wave', 'mega_scissor', 'tire_shockwave']);
   for (let i = 0; i < state.projectiles.length; i++) {
     const a = state.projectiles[i];
     if (clashedIds.has(a.id) || a.isTrap || a.ttl <= 0) continue;
@@ -1915,15 +1989,56 @@ function stepProjectiles(state: MatchState, dt: number): void {
       if (teamA === teamB) continue;
       const hitR = (a.radius + b.radius) * 0.92;
       if (Math.hypot(a.x - b.x, a.y - b.y) <= hitR) {
-        if (!a.piercing) clashedIds.add(a.id);
-        if (!b.piercing) clashedIds.add(b.id);
         const mx = (a.x + b.x) * 0.5;
         const my = (a.y + b.y) * 0.5;
-        emitEvent(state, 'clash', mx, my, a.ownerSlot, '#38BDF8', 1.35);
-        addCallout(state, mx, my - 40, 'ĐỌ CHIÊU!', '#FDE047', 0.95, 1.25);
-        state.hitstopTimer = Math.max(state.hitstopTimer, 0.05);
-        state.shakeTrauma = clamp(state.shakeTrauma + 0.36, 0, 1);
-        state.crowdExcitement = Math.min(1, (state.crowdExcitement ?? 0) + 0.55);
+
+        // Wind/gust/shockwave blows away gas clouds immediately!
+        if (a.kind === 'fart_cloud' && windClearKinds.has(b.kind)) {
+          clashedIds.add(a.id);
+          emitEvent(state, 'clash', mx, my, b.ownerSlot, '#7DD3FC', 1.2);
+          addCallout(state, mx, my - 40, 'THỔI BAY MÙI!', '#7DD3FC', 0.85, 1.15);
+          continue;
+        }
+        if (b.kind === 'fart_cloud' && windClearKinds.has(a.kind)) {
+          clashedIds.add(b.id);
+          emitEvent(state, 'clash', mx, my, a.ownerSlot, '#7DD3FC', 1.2);
+          addCallout(state, mx, my - 40, 'THỔI BAY MÙI!', '#7DD3FC', 0.85, 1.15);
+          continue;
+        }
+
+        const pA = projectilePower(a);
+        const pB = projectilePower(b);
+        const hi = Math.max(pA, pB);
+        const lo = Math.max(1, Math.min(pA, pB));
+
+        if (hi / lo <= 1.35) {
+          // Equal or closely matched skills neutralize each other!
+          clashedIds.add(a.id);
+          clashedIds.add(b.id);
+          emitEvent(state, 'clash', mx, my, a.ownerSlot, '#FDE047', 1.45);
+          addCallout(state, mx, my - 44, 'TRIỆT TIÊU!', '#FDE047', 0.95, 1.28);
+          state.hitstopTimer = Math.max(state.hitstopTimer, 0.055);
+          state.shakeTrauma = clamp(state.shakeTrauma + 0.42, 0, 1);
+          state.crowdExcitement = Math.min(1, (state.crowdExcitement ?? 0) + 0.6);
+          break;
+        }
+
+        // Stronger skill destroys weaker one and loses part of its power
+        const strong = pA > pB ? a : b;
+        const weak = pA > pB ? b : a;
+        clashedIds.add(weak.id);
+        strong.damage = Math.max(0, Math.round(strong.damage - weak.damage * 0.65));
+        strong.radius = Math.max(18, Math.round(strong.radius * 0.88));
+        strong.ttl *= 0.82;
+        if (strong.damage <= 4) {
+          clashedIds.add(strong.id);
+        }
+        emitEvent(state, 'clash', mx, my, strong.ownerSlot, '#38BDF8', 1.25);
+        addCallout(state, mx, my - 40, 'ĐỌ CHIÊU!', '#38BDF8', 0.85, 1.18);
+        state.hitstopTimer = Math.max(state.hitstopTimer, 0.038);
+        state.shakeTrauma = clamp(state.shakeTrauma + 0.28, 0, 1);
+        state.crowdExcitement = Math.min(1, (state.crowdExcitement ?? 0) + 0.4);
+        if (clashedIds.has(a.id)) break;
       }
     }
   }
@@ -1984,7 +2099,33 @@ function stepProjectiles(state: MatchState, dt: number): void {
 
     let consumed = false;
 
-    if (overlaps && target.action !== 'ko' && state.phase === 'fighting') {
+    // Active melee swings can shatter/cancel small incoming non-piercing projectiles!
+    if (
+      state.phase === 'fighting' &&
+      !p.piercing &&
+      !p.isTrap &&
+      p.kind !== 'fart_cloud' &&
+      p.kind !== 'word_mine' &&
+      p.damage <= 18
+    ) {
+      for (const f of livingEnemies) {
+        if (!isMeleeClashAction(f)) continue;
+        const spec = getFighterSpec(f.fighterId);
+        const fx = p.x - f.x;
+        const fy = p.y - (f.y - 68);
+        if (fx * f.facing >= -18 && Math.abs(fx) <= spec.attackRange + p.radius + 14 && Math.abs(fy) <= 92) {
+          consumed = true;
+          f.vx = -f.facing * 80;
+          emitEvent(state, 'clash', p.x, p.y, f.slot, '#38BDF8', 1.2);
+          addCallout(state, p.x, p.y - 42, 'PHÁ CHIÊU!', '#38BDF8', 0.8, 1.12);
+          state.hitstopTimer = Math.max(state.hitstopTimer, 0.03);
+          state.shakeTrauma = clamp(state.shakeTrauma + 0.22, 0, 1);
+          break;
+        }
+      }
+    }
+
+    if (!consumed && overlaps && target.action !== 'ko' && state.phase === 'fighting') {
       // Lầy Yoga reflection!
       if (target.reflectTimer > 0 && p.kind !== 'fart_cloud' && p.kind !== 'word_mine') {
         p.ownerSlot = targetSlot;
@@ -2327,6 +2468,7 @@ export function stepMatch(
 
   if (state.phase === 'fighting') {
     state.roundTimer = Math.max(0, state.roundTimer - dt);
+    resolveMeleeClashes(state);
     for (let i = 0; i < state.fighters.length; i++) {
       const f = state.fighters[i];
       stepFighter(state, f, getLivingNearestOpponent(state, f), inputs[i] ?? emptyInput(), dt);

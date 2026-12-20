@@ -62,7 +62,8 @@ class SoundEngine {
     duration: number,
     type: OscillatorType = 'triangle',
     gainVal = 0.14,
-    delay = 0
+    delay = 0,
+    exactPitch = false
   ): void {
     const ctx = this.ensureContext();
     if (!ctx) return;
@@ -70,7 +71,7 @@ class SoundEngine {
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     osc.type = type;
-    const jitter = 0.94 + Math.random() * 0.12;
+    const jitter = exactPitch ? 1 : 0.94 + Math.random() * 0.12;
     osc.frequency.setValueAtTime(Math.max(30, freqStart * jitter), now);
     osc.frequency.exponentialRampToValueAtTime(Math.max(30, freqEnd * jitter), now + duration);
     gain.gain.setValueAtTime(gainVal, now);
@@ -278,21 +279,81 @@ class SoundEngine {
   private restartBgmLoop(): void {
     this.stopBgm();
     if (this.muted || this.bgmMuted || typeof window === 'undefined') return;
-    const bassNotes = this.bgmIntense
-      ? [110, 146.8, 110, 164.8, 123.5, 164.8, 146.8, 196]
-      : [110, 110, 130.8, 146.8, 110, 110, 164.8, 146.8];
-    const leadNotes = this.bgmIntense
-      ? [523.25, 659.25, 587.3, 784, 659.25, 880, 784, 659.25]
-      : [440, 0, 523.25, 587.3, 659.25, 0, 587.3, 523.25];
-    const stepMs = this.bgmIntense ? 155 : 240;
+    // Bouncy 32-step comedic circus/arcade chase theme (oom-pah tuba + xylophone + woodblock + cartoon fills!)
+    const bassLine = [
+      // Bar 1 (F - C - Bb - C bouncy oom-pah walk)
+      174.6, 0, 261.6, 0, 174.6, 0, 220.0, 233.1,
+      233.1, 0, 174.6, 0, 130.8, 0, 146.8, 164.8,
+      // Bar 2 (F - A - Dm - C7 goofball walk)
+      174.6, 0, 261.6, 0, 220.0, 0, 196.0, 174.6,
+      146.8, 0, 220.0, 0, 130.8, 164.8, 196.0, 0,
+    ];
+    const leadLine = [
+      // Quirky syncopated comedic melody
+      523.3, 587.3, 523.3, 0, 698.5, 0, 659.3, 587.3,
+      523.3, 466.2, 440.0, 0, 587.3, 523.3, 466.2, 0,
+      523.3, 659.3, 698.5, 0, 784.0, 880.0, 784.0, 698.5,
+      659.3, 587.3, 523.3, 659.3, 698.5, 0, 523.3, 0,
+    ];
+    const woodblocks = [0, 0, 1, 0, 0, 1, 0, 1, 0, 0, 1, 0, 1, 0, 1, 1];
+    const pitchMult = this.bgmIntense ? 1.1225 : 1.0; // +2 semitones panic shift at <30% HP!
+    const stepMs = this.bgmIntense ? 104 : 144;
+
     this.bgmInterval = window.setInterval(() => {
       if (this.muted || !this.ctx || this.ctx.state !== 'running') return;
-      const idx = this.bgmStep % bassNotes.length;
-      this.playTone(bassNotes[idx], bassNotes[idx] * 0.98, this.bgmIntense ? 0.12 : 0.16, this.bgmIntense ? 'sawtooth' : 'triangle', this.bgmIntense ? 0.032 : 0.035);
-      const lead = leadNotes[idx];
-      if (lead > 0 && (this.bgmIntense || this.bgmStep % 2 === 0)) {
-        this.playTone(lead, lead, 0.1, 'square', this.bgmIntense ? 0.022 : 0.018, 0.03);
+      const step = this.bgmStep % 32;
+      const barStep = step % 16;
+
+      // Kick drum thump on downbeats
+      if (barStep % 4 === 0) {
+        this.playTone(150, 44, 0.085, 'sine', this.bgmIntense ? 0.085 : 0.07, 0, true);
       }
+
+      // Soft snappy hi-hat on off-beats
+      if (barStep % 2 === 1) {
+        this.playNoise(0.028, 5600, this.bgmIntense ? 0.032 : 0.022);
+      }
+
+      // Playful woodblock "tok-tok"
+      if (woodblocks[barStep]) {
+        const wf = barStep % 4 === 2 ? 980 : 760;
+        this.playTone(wf * pitchMult, wf * 0.92 * pitchMult, 0.04, 'triangle', 0.032, 0, true);
+      }
+
+      // Oom-pah tuba bass with goofy plop pitch bend
+      const bass = bassLine[step];
+      if (bass > 0) {
+        this.playTone(
+          bass * 0.96 * pitchMult,
+          bass * pitchMult,
+          this.bgmIntense ? 0.1 : 0.13,
+          'triangle',
+          this.bgmIntense ? 0.078 : 0.07,
+          0,
+          true
+        );
+      }
+
+      // Staccato xylophone comedy lead (+ harmonic chime on accents)
+      const lead = leadLine[step];
+      if (lead > 0) {
+        const freq = lead * pitchMult;
+        this.playTone(freq, freq * 0.995, 0.095, 'triangle', this.bgmIntense ? 0.056 : 0.048, 0.01, true);
+        if (barStep % 4 === 0) {
+          this.playTone(freq * 1.5, freq * 1.5, 0.055, 'sine', 0.018, 0.012, true);
+        }
+      }
+
+      // Cheeky cartoon fills at the end of each bar!
+      if (step === 15) {
+        // Silly slide-whistle zip
+        this.playTone(420 * pitchMult, 1020 * pitchMult, 0.11, 'sine', 0.038, 0.02, true);
+      } else if (step === 31) {
+        // Goofy boing / rubber-duck chirp
+        this.playTone(280 * pitchMult, 580 * pitchMult, 0.07, 'sawtooth', 0.028, 0, true);
+        this.playTone(580 * pitchMult, 250 * pitchMult, 0.09, 'sawtooth', 0.026, 0.06, true);
+      }
+
       this.bgmStep += 1;
     }, stepMs);
   }

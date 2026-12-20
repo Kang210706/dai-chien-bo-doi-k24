@@ -22,6 +22,24 @@ const __dirname = path.dirname(__filename);
 
 const VALID_FIGHTERS = new Set<string>(FIGHTER_ROSTER.map((f) => f.id));
 
+interface InputEdges {
+  jump: boolean;
+  dash: boolean;
+  attack: boolean;
+  skill1: boolean;
+  skill2: boolean;
+  ult: boolean;
+}
+
+const emptyEdges = (): InputEdges => ({
+  jump: false,
+  dash: false,
+  attack: false,
+  skill1: false,
+  skill2: false,
+  ult: false,
+});
+
 interface ConnectedPlayer {
   ws: WebSocket;
   slot: number;
@@ -31,6 +49,7 @@ interface ConnectedPlayer {
   fighterId: FighterId;
   ready: boolean;
   input: InputState;
+  pendingEdges: InputEdges;
 }
 
 interface GameRoom {
@@ -57,81 +76,111 @@ const r1 = (n: number) => Math.round(n * 10) / 10;
 const r2 = (n: number) => Math.round(n * 100) / 100;
 
 function slimFighter(f: MatchState['fighters'][0]) {
-  // Compact wire whitelist: strips 11 server-only timers/buffers + prevInput so packets fit a single TCP MTU!
-  return {
+  // Sparse wire object: omits prevInput & all zero/false/'none' defaults (client hydrates them)!
+  const out: Record<string, unknown> = {
     slot: f.slot,
-    team: f.team,
     fighterId: f.fighterId,
-    x: r1(f.x),
-    y: r1(f.y),
-    vx: Math.round(f.vx),
-    vy: Math.round(f.vy),
+    x: Math.round(f.x),
+    y: Math.round(f.y),
     facing: f.facing,
-    grounded: f.grounded,
     hp: Math.round(f.hp),
     maxHp: f.maxHp,
     energy: Math.round(f.energy),
-    maxEnergy: f.maxEnergy,
-    action: f.action,
-    actionTimer: r2(f.actionTimer),
-    actionDuration: r2(f.actionDuration),
-    comboStep: f.comboStep,
-    comboCount: f.comboCount,
-    cdSkill1: r2(f.cdSkill1),
-    cdSkill2: r2(f.cdSkill2),
-    cdDash: r2(f.cdDash),
-    hitFlashTimer: r2(f.hitFlashTimer),
-    armorTimer: r2(f.armorTimer),
-    reflectTimer: r2(f.reflectTimer),
-    speedBuffTimer: r2(f.speedBuffTimer),
-    slowTimer: r2(f.slowTimer),
-    confuseTimer: r2(f.confuseTimer),
-    hypnotizeTimer: r2(f.hypnotizeTimer ?? 0),
-    specialForm: f.specialForm,
-    formTimer: r2(f.formTimer),
-    walkCycle: r1(f.walkCycle),
-    squashX: r2(f.squashX),
-    squashY: r2(f.squashY),
-    doubleJumpUsed: Boolean(f.doubleJumpUsed),
-    flipTimer: r2(f.flipTimer ?? 0),
-    prevInput: { left: false, right: false, jump: false, block: false, dash: false, attack: false, skill1: false, skill2: false, ult: false },
   };
+  if (f.team !== undefined) out.team = f.team;
+  if (Math.abs(f.vx) >= 1) out.vx = Math.round(f.vx);
+  if (Math.abs(f.vy) >= 1) out.vy = Math.round(f.vy);
+  if (!f.grounded) out.grounded = false;
+  if (f.maxEnergy !== 100) out.maxEnergy = f.maxEnergy;
+  if (f.action !== 'idle') out.action = f.action;
+  if (f.actionTimer > 0) out.actionTimer = r2(f.actionTimer);
+  if (f.actionDuration > 0) out.actionDuration = r2(f.actionDuration);
+  if (f.comboStep > 0) out.comboStep = f.comboStep;
+  if (f.comboCount > 0) out.comboCount = f.comboCount;
+  if (f.cdSkill1 > 0) out.cdSkill1 = r2(f.cdSkill1);
+  if (f.cdSkill2 > 0) out.cdSkill2 = r2(f.cdSkill2);
+  if (f.cdDash > 0) out.cdDash = r2(f.cdDash);
+  if (f.hitFlashTimer > 0) out.hitFlashTimer = r2(f.hitFlashTimer);
+  if (f.armorTimer > 0) out.armorTimer = r2(f.armorTimer);
+  if (f.reflectTimer > 0) out.reflectTimer = r2(f.reflectTimer);
+  if (f.speedBuffTimer > 0) out.speedBuffTimer = r2(f.speedBuffTimer);
+  if (f.slowTimer > 0) out.slowTimer = r2(f.slowTimer);
+  if (f.confuseTimer > 0) out.confuseTimer = r2(f.confuseTimer);
+  if ((f.hypnotizeTimer ?? 0) > 0) out.hypnotizeTimer = r2(f.hypnotizeTimer ?? 0);
+  if (f.specialForm !== 'none') out.specialForm = f.specialForm;
+  if (f.formTimer > 0) out.formTimer = r2(f.formTimer);
+  if (f.walkCycle > 0.05) out.walkCycle = r1(f.walkCycle);
+  if (Math.abs(f.squashX - 1) > 0.02) out.squashX = r2(f.squashX);
+  if (Math.abs(f.squashY - 1) > 0.02) out.squashY = r2(f.squashY);
+  if (f.doubleJumpUsed) out.doubleJumpUsed = true;
+  if ((f.flipTimer ?? 0) > 0) out.flipTimer = r2(f.flipTimer ?? 0);
+  return out;
 }
 
 function slimMatchState(state: MatchState): MatchState {
-  return {
+  // Sparse wire snapshot: omits zero/empty fields so 1v1 stays well under 1KB TCP MTU!
+  const out: Record<string, unknown> = {
     tick: state.tick,
     round: state.round,
-    maxRounds: state.maxRounds,
     wins: state.wins,
     phase: state.phase,
-    phaseTimer: r2(state.phaseTimer),
     roundTimer: r1(state.roundTimer),
-    hitstopTimer: r2(state.hitstopTimer),
-    shakeTrauma: r2(state.shakeTrauma),
-    ultFlashTimer: r2(state.ultFlashTimer),
-    ultFlashColor: state.ultFlashColor,
-    ultBannerText: state.ultBannerText,
-    ultBannerSlot: state.ultBannerSlot,
-    ultIntroTimer: r2(state.ultIntroTimer ?? 0),
-    ultIntroMax: state.ultIntroMax,
-    ultIntroSlot: state.ultIntroSlot,
-    winnerSlot: state.winnerSlot,
-    roundWinnerSlot: state.roundWinnerSlot,
-    hpMultiplier: state.hpMultiplier,
-    teamSize: state.teamSize,
-    stageTheme: state.stageTheme,
-    items: state.items,
-    hazard: state.hazard,
-    crowdExcitement: r2(state.crowdExcitement ?? 0),
-    lastHitZoomTimer: r2(state.lastHitZoomTimer ?? 0),
-    lastHitFocusX: state.lastHitFocusX !== undefined ? Math.round(state.lastHitFocusX) : undefined,
     damageDealt: state.damageDealt,
     maxCombo: state.maxCombo,
-    nextEntityId: 0,
-    callouts: state.callouts.map((c) => ({ ...c, x: Math.round(c.x), y: Math.round(c.y), ttl: r2(c.ttl) })),
-    events: [],
-    projectiles: state.projectiles.map((p) => ({
+    fighters: state.fighters.map(slimFighter),
+  };
+  if (state.phaseTimer > 0) out.phaseTimer = r2(state.phaseTimer);
+  if (state.hitstopTimer > 0) out.hitstopTimer = r2(state.hitstopTimer);
+  if (state.shakeTrauma > 0.01) out.shakeTrauma = r2(state.shakeTrauma);
+  if (state.ultFlashTimer > 0) {
+    out.ultFlashTimer = r2(state.ultFlashTimer);
+    out.ultFlashColor = state.ultFlashColor;
+    out.ultBannerText = state.ultBannerText;
+    out.ultBannerSlot = state.ultBannerSlot;
+  }
+  if ((state.ultIntroTimer ?? 0) > 0) {
+    out.ultIntroTimer = r2(state.ultIntroTimer ?? 0);
+    out.ultIntroMax = state.ultIntroMax;
+    out.ultIntroSlot = state.ultIntroSlot;
+  }
+  if (state.winnerSlot !== null) out.winnerSlot = state.winnerSlot;
+  if (state.roundWinnerSlot !== null) out.roundWinnerSlot = state.roundWinnerSlot;
+  if (state.stageTheme) out.stageTheme = state.stageTheme;
+  if (state.items && state.items.length > 0) {
+    out.items = state.items.map((it) => ({
+      id: it.id,
+      kind: it.kind,
+      x: Math.round(it.x),
+      y: Math.round(it.y),
+      vy: Math.round(it.vy),
+      ttl: r1(it.ttl),
+    }));
+  }
+  if (state.hazard) {
+    out.hazard = {
+      ...state.hazard,
+      x: Math.round(state.hazard.x),
+      y: Math.round(state.hazard.y),
+      warnTimer: r2(state.hazard.warnTimer),
+      ttl: r2(state.hazard.ttl),
+      hitSlots: [],
+    };
+  }
+  if ((state.crowdExcitement ?? 0) > 0.05) out.crowdExcitement = r2(state.crowdExcitement ?? 0);
+  if ((state.lastHitZoomTimer ?? 0) > 0) {
+    out.lastHitZoomTimer = r2(state.lastHitZoomTimer ?? 0);
+    if (state.lastHitFocusX !== undefined) out.lastHitFocusX = Math.round(state.lastHitFocusX);
+  }
+  if (state.callouts.length > 0) {
+    out.callouts = state.callouts.map((c) => ({
+      ...c,
+      x: Math.round(c.x),
+      y: Math.round(c.y),
+      ttl: r2(c.ttl),
+    }));
+  }
+  if (state.projectiles.length > 0) {
+    out.projectiles = state.projectiles.map((p) => ({
       ...p,
       x: Math.round(p.x),
       y: Math.round(p.y),
@@ -139,9 +188,9 @@ function slimMatchState(state: MatchState): MatchState {
       vy: Math.round(p.vy),
       ttl: r2(p.ttl),
       hitSlots: [],
-    })),
-    fighters: state.fighters.map(slimFighter) as unknown as MatchState['fighters'],
-  };
+    }));
+  }
+  return out as unknown as MatchState;
 }
 
 function sendMsg(ws: WebSocket | null | undefined, msg: ServerMessage): void {
@@ -230,6 +279,7 @@ function leaveCurrentRoom(ws: WebSocket): void {
   for (const p of remaining) {
     p.ready = false;
     p.input = emptyInput();
+    p.pendingEdges = emptyEdges();
   }
   room.lastActivity = Date.now();
 
@@ -257,7 +307,10 @@ function startRoomMatch(room: GameRoom): void {
   const active = room.players.filter((p): p is ConnectedPlayer => p !== null);
   if (!hasBothTeams(room)) return;
   if (!room.customMode && active.length < room.teamSize * 2) return;
-  for (const p of active) p.input = emptyInput();
+  for (const p of active) {
+    p.input = emptyInput();
+    p.pendingEdges = emptyEdges();
+  }
   room.match = createCustomMatchState(
     active.map((p) => ({ slot: p.slot, fighterId: p.fighterId, team: p.team })),
     room.hpMultiplier
@@ -348,6 +401,7 @@ async function startServer(): Promise<void> {
           fighterId: 'bo_khang',
           ready: false,
           input: emptyInput(),
+          pendingEdges: emptyEdges(),
         };
         const slots: (ConnectedPlayer | null)[] = new Array(maxSlots).fill(null);
         slots[0] = player;
@@ -411,6 +465,7 @@ async function startServer(): Promise<void> {
           fighterId: defaultFighters[openSlot % defaultFighters.length],
           ready: false,
           input: emptyInput(),
+          pendingEdges: emptyEdges(),
         };
         room.players[openSlot] = player;
         // Always stay in 'waiting' (Team Selection Lobby) until players pick sides & confirm!
@@ -567,7 +622,15 @@ async function startServer(): Promise<void> {
 
       if (msg.type === 'input') {
         if (room.status === 'playing') {
-          player.input = sanitizeInput(msg.input);
+          const next = sanitizeInput(msg.input);
+          // Edge-latch quick mobile 4G taps so a fast press+release arriving in one burst is never dropped between ticks!
+          if (next.jump && !player.input.jump) player.pendingEdges.jump = true;
+          if (next.dash && !player.input.dash) player.pendingEdges.dash = true;
+          if (next.attack && !player.input.attack) player.pendingEdges.attack = true;
+          if (next.skill1 && !player.input.skill1) player.pendingEdges.skill1 = true;
+          if (next.skill2 && !player.input.skill2) player.pendingEdges.skill2 = true;
+          if (next.ult && !player.input.ult) player.pendingEdges.ult = true;
+          player.input = next;
         }
         return;
       }
@@ -642,7 +705,24 @@ async function startServer(): Promise<void> {
 
       if (room.status !== 'playing' || !room.match) continue;
       if (!room.customMode && room.players.some((p) => !p)) continue;
-      const inputs = room.match.fighters.map((f) => room.players[f.slot]?.input ?? emptyInput());
+      const inputs = room.match.fighters.map((f) => {
+        const p = room.players[f.slot];
+        if (!p) return emptyInput();
+        const e = p.pendingEdges;
+        const merged: InputState = {
+          left: p.input.left,
+          right: p.input.right,
+          block: p.input.block,
+          jump: p.input.jump || e.jump,
+          dash: p.input.dash || e.dash,
+          attack: p.input.attack || e.attack,
+          skill1: p.input.skill1 || e.skill1,
+          skill2: p.input.skill2 || e.skill2,
+          ult: p.input.ult || e.ult,
+        };
+        p.pendingEdges = emptyEdges();
+        return merged;
+      });
 
       const events = stepMatch(room.match, inputs, 1 / 60);
       if (events.length > 0) {
@@ -666,8 +746,8 @@ async function startServer(): Promise<void> {
         };
         const serialized = JSON.stringify(payload);
         for (const p of room.players) {
-          // Drop stale snapshot if a mobile socket is temporarily congested (>16KB queued)
-          if (p && p.ws.readyState === WebSocket.OPEN && p.ws.bufferedAmount <= 16384) {
+          // Drop stale snapshot if a mobile 4G socket is congested (>4KB queued = max 2-4 frames, zero bufferbloat!)
+          if (p && p.ws.readyState === WebSocket.OPEN && p.ws.bufferedAmount <= 4096) {
             p.ws.send(serialized);
           }
         }

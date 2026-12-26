@@ -1,4 +1,5 @@
 import { getFighterSpec } from './roster.ts';
+import { isValidSkinId } from './skins.ts';
 import type {
   ArenaItem,
   ComicCallout,
@@ -11,6 +12,7 @@ import type {
   MatchState,
   ProjectileKind,
   ProjectileState,
+  SkinId,
   StageHazard,
   StageTheme,
 } from './types.ts';
@@ -119,7 +121,8 @@ function createFighterState(
   hpMultiplier = 1,
   teamSize: 1 | 2 = 1,
   teamOverride?: 0 | 1,
-  spawnXOverride?: number
+  spawnXOverride?: number,
+  skinId?: SkinId
 ): FighterState {
   const spec = getFighterSpec(fighterId);
   const scaledHp = Math.max(40, Math.round(spec.maxHp * clamp(hpMultiplier, 0.5, 5)));
@@ -133,6 +136,7 @@ function createFighterState(
     slot,
     team,
     fighterId,
+    skinId: isValidSkinId(skinId) ? skinId : 'default',
     x: spawnX,
     y: GROUND_Y,
     vx: 0,
@@ -181,7 +185,7 @@ function createFighterState(
 }
 
 export function createCustomMatchState(
-  entries: { slot: number; fighterId: FighterId; team: 0 | 1 }[],
+  entries: { slot: number; fighterId: FighterId; team: 0 | 1; skinId?: SkinId }[],
   hpMultiplier = 1
 ): MatchState {
   const mult = clamp(hpMultiplier, 0.5, 5);
@@ -193,7 +197,15 @@ export function createCustomMatchState(
     const base = e.team === 0 ? 460 : 1240;
     const step = group.length >= 4 ? 95 : 130;
     const spread = (idx - (group.length - 1) * 0.5) * step;
-    return createFighterState(e.slot, e.fighterId, mult, group.length > 1 ? 2 : 1, e.team, clamp(base + spread, ARENA_LEFT + 70, ARENA_RIGHT - 70));
+    return createFighterState(
+      e.slot,
+      e.fighterId,
+      mult,
+      group.length > 1 ? 2 : 1,
+      e.team,
+      clamp(base + spread, ARENA_LEFT + 70, ARENA_RIGHT - 70),
+      e.skinId
+    );
   });
   return {
     tick: 0,
@@ -234,18 +246,22 @@ export function createMatchState(
   p1Id: FighterId,
   p2Id: FighterId,
   hpMultiplier = 1,
-  extra2v2Ids?: [FighterId, FighterId]
+  extra2v2Ids?: [FighterId, FighterId],
+  skinMap?: Partial<Record<number, SkinId>>
 ): MatchState {
   const mult = clamp(hpMultiplier, 0.5, 5);
   const teamSize: 1 | 2 = extra2v2Ids ? 2 : 1;
   const fighters = extra2v2Ids
     ? [
-        createFighterState(0, p1Id, mult, 2),
-        createFighterState(1, p2Id, mult, 2),
-        createFighterState(2, extra2v2Ids[0], mult, 2),
-        createFighterState(3, extra2v2Ids[1], mult, 2),
+        createFighterState(0, p1Id, mult, 2, undefined, undefined, skinMap?.[0]),
+        createFighterState(1, p2Id, mult, 2, undefined, undefined, skinMap?.[1]),
+        createFighterState(2, extra2v2Ids[0], mult, 2, undefined, undefined, skinMap?.[2]),
+        createFighterState(3, extra2v2Ids[1], mult, 2, undefined, undefined, skinMap?.[3]),
       ]
-    : [createFighterState(0, p1Id, mult, 1), createFighterState(1, p2Id, mult, 1)];
+    : [
+        createFighterState(0, p1Id, mult, 1, undefined, undefined, skinMap?.[0]),
+        createFighterState(1, p2Id, mult, 1, undefined, undefined, skinMap?.[1]),
+      ];
   return {
     tick: 0,
     round: 1,
@@ -293,7 +309,15 @@ export function resetForNextRound(state: MatchState): void {
     const step = group.length >= 4 ? 95 : 130;
     const spread = (idx - (group.length - 1) * 0.5) * step;
     const prevEnergy = Math.min(40, Math.round(oldF.energy * 0.45));
-    const nf = createFighterState(oldF.slot, oldF.fighterId, mult, group.length > 1 ? 2 : 1, team, clamp(base + spread, ARENA_LEFT + 70, ARENA_RIGHT - 70));
+    const nf = createFighterState(
+      oldF.slot,
+      oldF.fighterId,
+      mult,
+      group.length > 1 ? 2 : 1,
+      team,
+      clamp(base + spread, ARENA_LEFT + 70, ARENA_RIGHT - 70),
+      oldF.skinId
+    );
     nf.energy = Math.max(25, prevEnergy);
     return nf;
   });
@@ -323,14 +347,18 @@ function emitEvent(
   y: number,
   slot?: number,
   color?: string,
-  intensity = 1
+  intensity = 1,
+  actor?: FighterState
 ): void {
+  const source = actor ?? (slot !== undefined ? findFighterBySlot(state, slot) : undefined);
   state.events.push({
     id: state.nextEntityId++,
     type,
     x,
     y,
     slot,
+    fighterId: source?.fighterId,
+    skinId: source ? (source.skinId ?? 'default') : undefined,
     color,
     intensity,
   });
@@ -377,6 +405,7 @@ function spawnProjectile(
   }
   state.projectiles.push({
     ...opts,
+    ownerTeam: opts.ownerTeam ?? findFighterBySlot(state, opts.ownerSlot)?.team ?? teamOf(opts.ownerSlot),
     id: state.nextEntityId++,
     maxTtl: opts.ttl,
     hitSlots: [],
@@ -482,7 +511,8 @@ function applyDamage(
       defender.y - 75,
       defender.slot,
       extra?.color ?? (heavy ? '#F97316' : '#FACC15'),
-      heavy ? 1.4 : 0.9
+      heavy ? 1.4 : 0.9,
+      attacker
     );
 
     if (extra?.callout) {
@@ -614,22 +644,24 @@ function startSkill1(state: MatchState, f: FighterState, opp: FighterState): voi
       f.vx = f.facing * 560;
       emitEvent(state, 'skill_scissor', f.x, f.y - 70, f.slot, spec.accentColor, 1.1);
       addCallout(state, f.x, f.y - 145, 'XOẸT! XOẸT!', '#F43F5E', 0.9);
-      spawnProjectile(state, {
-        ownerSlot: f.slot,
-        kind: 'scissor_wave',
-        x: f.x + f.facing * 54,
-        y: f.y - 68,
-        vx: f.facing * 640,
-        vy: 0,
-        radius: 34,
-        damage: 11,
-        knockbackX: f.facing * 320,
-        knockbackY: -220,
-        ttl: 0.42,
-        piercing: false,
-        dotInterval: 0,
-        color: '#F43F5E',
-        secondaryColor: '#E2E8F0',
+      [-1, 1].forEach((lane) => {
+        spawnProjectile(state, {
+          ownerSlot: f.slot,
+          kind: 'scissor_wave',
+          x: f.x + f.facing * 52,
+          y: f.y - 68 + lane * 18,
+          vx: f.facing * 650,
+          vy: -lane * 48,
+          radius: 32,
+          damage: 7,
+          knockbackX: f.facing * 280,
+          knockbackY: -200,
+          ttl: 0.46,
+          piercing: false,
+          dotInterval: 0,
+          color: '#F43F5E',
+          secondaryColor: '#E2E8F0',
+        });
       });
       break;
     }
@@ -638,7 +670,7 @@ function startSkill1(state: MatchState, f: FighterState, opp: FighterState): voi
       f.actionTimer = 0.42;
       f.vx = f.facing * 120;
       emitEvent(state, 'skill_fart', f.x, f.y - 55, f.slot, '#84CC16', 1.2);
-      addCallout(state, f.x, f.y - 160, 'PFFFT~ THÚI QUÁ!', '#A3E635', 1.1);
+      addCallout(state, f.x, f.y - 160, 'PFFFT~ THÚI QUÁ!', '#A3E635', 1.0);
       spawnProjectile(state, {
         ownerSlot: f.slot,
         kind: 'fart_cloud',
@@ -646,28 +678,45 @@ function startSkill1(state: MatchState, f: FighterState, opp: FighterState): voi
         y: f.y - 52,
         vx: f.facing * 260,
         vy: 0,
-        radius: 62,
+        radius: 64,
         damage: 5,
         knockbackX: f.facing * 130,
         knockbackY: -90,
-        ttl: 3.4,
+        ttl: 3.5,
         piercing: true,
         dotInterval: 0.55,
         color: '#84CC16',
         secondaryColor: '#D9F99D',
-        slowAmount: 1.2,
+        slowAmount: 1.3,
       });
       break;
     }
     case 'chanh_tho': {
       f.actionDuration = 0.36;
       f.actionTimer = 0.36;
-      f.vx = f.facing * 780;
-      f.invulnTimer = 0.16;
+      f.vx = f.facing * 800;
+      f.invulnTimer = 0.18;
       f.specialForm = 'sprint';
-      f.formTimer = 0.42;
-      emitEvent(state, 'skill_sprint', f.x, f.y - 40, f.slot, '#38BDF8', 1.1);
+      f.formTimer = 0.45;
+      emitEvent(state, 'skill_sprint', f.x, f.y - 40, f.slot, '#38BDF8', 1.15);
       addCallout(state, f.x, f.y - 150, 'EVO SL BỨT TỐC!', '#38BDF8', 0.9);
+      spawnProjectile(state, {
+        ownerSlot: f.slot,
+        kind: 'wind_gust',
+        x: f.x + f.facing * 42,
+        y: f.y - 56,
+        vx: f.facing * 820,
+        vy: 0,
+        radius: 30,
+        damage: 6,
+        knockbackX: f.facing * 260,
+        knockbackY: -150,
+        ttl: 0.34,
+        piercing: false,
+        dotInterval: 0,
+        color: '#E0F2FE',
+        secondaryColor: '#38BDF8',
+      });
       break;
     }
     case 'bo_khang': {
@@ -675,7 +724,7 @@ function startSkill1(state: MatchState, f: FighterState, opp: FighterState): voi
       f.actionTimer = 0.44;
       f.vx = f.facing * 90;
       emitEvent(state, 'skill_cow', f.x, f.y - 60, f.slot, '#D97706', 1.25);
-      addCallout(state, f.x, f.y - 160, 'ÙM BÒÒÒ! RA HÚC!', '#FDE047', 1.05, 1.12);
+      addCallout(state, f.x, f.y - 160, 'CHĂN BÒ! RA HÚC!', '#FDE047', 1.0, 1.12);
       spawnProjectile(state, {
         ownerSlot: f.slot,
         kind: 'cow_charge',
@@ -690,7 +739,6 @@ function startSkill1(state: MatchState, f: FighterState, opp: FighterState): voi
         ttl: 1.75,
         piercing: true,
         dotInterval: 0,
-        label: 'ÙM BÒ!',
         color: '#D97706',
         secondaryColor: '#FFFFFF',
       });
@@ -703,14 +751,14 @@ function startSkill1(state: MatchState, f: FighterState, opp: FighterState): voi
       const diLomPhrases = ['ĐI LỒM THÔI!', 'LÔM MÔ RỨA?', 'SÁNG ĐI LỒM!', 'ĐI LỒM ĐÊÊ!'];
       const chosenPhrase = diLomPhrases[state.tick % diLomPhrases.length];
       emitEvent(state, 'skill_lie', f.x, f.y - 95, f.slot, '#8B5CF6', 1.15);
-      addCallout(state, f.x, f.y - 155, chosenPhrase, '#C4B5FD', 1.0, 1.02);
+      addCallout(state, f.x, f.y - 155, chosenPhrase, '#C4B5FD', 0.95, 1.02);
       spawnProjectile(state, {
         ownerSlot: f.slot,
         kind: 'lie_bubble',
         x: f.x + f.facing * 52,
         y: f.y - 84,
         vx: f.facing * 540,
-        vy: -25,
+        vy: -35,
         radius: 36,
         damage: 13,
         knockbackX: f.facing * 260,
@@ -718,7 +766,6 @@ function startSkill1(state: MatchState, f: FighterState, opp: FighterState): voi
         ttl: 1.5,
         piercing: false,
         dotInterval: 0,
-        label: chosenPhrase,
         color: '#8B5CF6',
         secondaryColor: '#FFFFFF',
         slowAmount: 1.4,
@@ -731,8 +778,8 @@ function startSkill1(state: MatchState, f: FighterState, opp: FighterState): voi
       f.actionTimer = 0.68;
       f.specialForm = 'tire';
       f.formTimer = 0.72;
-      f.armorTimer = 0.55;
-      f.vx = f.facing * 670;
+      f.armorTimer = 0.58;
+      f.vx = f.facing * 690;
       emitEvent(state, 'skill_tire', f.x, f.y - 45, f.slot, '#64748B', 1.2);
       addCallout(state, f.x, f.y - 140, 'BIẾN HÌNH LỐP XE!', '#CBD5E1', 0.95);
       break;
@@ -744,7 +791,7 @@ function startSkill1(state: MatchState, f: FighterState, opp: FighterState): voi
       f.formTimer = 2.0;
       f.vx = f.facing * 180;
       emitEvent(state, 'skill_grandpa', f.x, f.y - 80, f.slot, '#D97706', 1.1);
-      addCallout(state, f.x, f.y - 155, 'ÔNG NỘI ĐÂY CHÁU!', '#FCD34D', 1.05);
+      addCallout(state, f.x, f.y - 155, 'ÔNG NỘI ĐÂY CHÁU!', '#FCD34D', 1.0);
       spawnProjectile(state, {
         ownerSlot: f.slot,
         kind: 'milk_bottle',
@@ -756,7 +803,7 @@ function startSkill1(state: MatchState, f: FighterState, opp: FighterState): voi
         damage: 11,
         knockbackX: f.facing * 240,
         knockbackY: -220,
-        ttl: 1.5,
+        ttl: 1.55,
         piercing: false,
         dotInterval: 0,
         color: '#FEF3C7',
@@ -770,10 +817,8 @@ function startSkill1(state: MatchState, f: FighterState, opp: FighterState): voi
       f.actionDuration = 0.45;
       f.actionTimer = 0.45;
       f.vx = 0;
-      const boasts = ['NỔ BÙM!', 'TRÚNG ĐỘC ĐẮC!', 'BIỆT THỰ 10 TẦNG!', 'SIÊU XE 5 CHIẾC!'];
-      const text = boasts[state.tick % boasts.length];
       emitEvent(state, 'skill_bomb', f.x, f.y - 95, f.slot, '#F97316', 1.2);
-      addCallout(state, f.x, f.y - 160, text, '#FB923C', 0.95);
+      addCallout(state, f.x, f.y - 160, 'NÓI LÀ NỔ!', '#FB923C', 0.9);
       spawnProjectile(state, {
         ownerSlot: f.slot,
         kind: 'word_bomb',
@@ -788,7 +833,6 @@ function startSkill1(state: MatchState, f: FighterState, opp: FighterState): voi
         ttl: 1.3,
         piercing: false,
         dotInterval: 0,
-        label: text,
         color: '#EA580C',
         secondaryColor: '#FEF08A',
         gravity: 980,
@@ -801,7 +845,7 @@ function startSkill1(state: MatchState, f: FighterState, opp: FighterState): voi
       f.actionTimer = 0.46;
       f.vx = 0;
       emitEvent(state, 'skill_fangirl', f.x, f.y - 80, f.slot, '#EC4899', 1.15);
-      addCallout(state, f.x, f.y - 150, 'EM ƠI LÊN ĐI!', '#F472B6', 1.0);
+      addCallout(state, f.x, f.y - 150, 'EM ƠI LÊN ĐI!', '#F472B6', 0.95);
       spawnProjectile(state, {
         ownerSlot: f.slot,
         kind: 'fangirl_rush',
@@ -816,7 +860,6 @@ function startSkill1(state: MatchState, f: FighterState, opp: FighterState): voi
         ttl: 1.65,
         piercing: false,
         dotInterval: 0,
-        label: 'EM GÁI',
         color: '#EC4899',
         secondaryColor: '#FDE047',
       });
@@ -840,10 +883,10 @@ function startSkill1(state: MatchState, f: FighterState, opp: FighterState): voi
         vx: f.facing * 460,
         vy: 0,
         radius: 32,
-        damage: 10,
+        damage: 11,
         knockbackX: f.facing * 290,
         knockbackY: -220,
-        ttl: 0.6,
+        ttl: 0.65,
         piercing: false,
         dotInterval: 0,
         color: '#14B8A6',
@@ -882,9 +925,9 @@ function startSkill2(state: MatchState, f: FighterState, opp: FighterState): voi
       f.actionDuration = 0.45;
       f.actionTimer = 0.45;
       f.vy = -760;
-      f.vx = f.facing * 320;
+      f.vx = f.facing * 360;
       f.grounded = false;
-      f.invulnTimer = 0.22;
+      f.invulnTimer = 0.24;
       emitEvent(state, 'skill_fart', f.x, f.y - 30, f.slot, '#84CC16', 1.3);
       addCallout(state, f.x, f.y - 155, 'PHẢN LỰC KHÍ GA!', '#A3E635', 0.95);
       spawnProjectile(state, {
@@ -898,7 +941,7 @@ function startSkill2(state: MatchState, f: FighterState, opp: FighterState): voi
         damage: 5,
         knockbackX: f.facing * 180,
         knockbackY: -220,
-        ttl: 3.0,
+        ttl: 3.1,
         piercing: true,
         dotInterval: 0.5,
         color: '#65A30D',
@@ -914,7 +957,7 @@ function startSkill2(state: MatchState, f: FighterState, opp: FighterState): voi
       f.specialForm = 'sprint';
       f.formTimer = 3.8;
       emitEvent(state, 'skill_sprint', f.x, f.y - 40, f.slot, '#0EA5E9', 1.2);
-      addCallout(state, f.x, f.y - 150, 'ĐẠP GIÓ MARATHON!', '#7DD3FC', 1.0);
+      addCallout(state, f.x, f.y - 150, 'ĐẠP GIÓ MARATHON!', '#7DD3FC', 0.95);
       spawnProjectile(state, {
         ownerSlot: f.slot,
         kind: 'wind_gust',
@@ -938,10 +981,19 @@ function startSkill2(state: MatchState, f: FighterState, opp: FighterState): voi
       f.actionDuration = 0.42;
       f.actionTimer = 0.42;
       f.vx = -f.facing * 90;
+      const chainedAfterCow = f.cdSkill1 > spec.skill1.cooldown - 2.2;
+      const ticketDmg = chainedAfterCow ? 8 : 6;
       emitEvent(state, 'skill_lottery', f.x, f.y - 80, f.slot, '#FDE047', 1.2);
-      addCallout(state, f.x, f.y - 160, 'MUA GIÙM 1 TỜ!', '#FDE047', 1.05, 1.08);
-      const numbers = ['686868', '797979', '000001'];
-      numbers.forEach((num, idx) => {
+      addCallout(
+        state,
+        f.x,
+        f.y - 160,
+        chainedAfterCow ? 'LIÊN HOÀN VÉ SỐ +25%!' : 'VÉ SỐ CHIỀU NAY!',
+        '#FDE047',
+        1.0,
+        1.08
+      );
+      for (let idx = 0; idx < 3; idx++) {
         spawnProjectile(state, {
           ownerSlot: f.slot,
           kind: 'lottery_ticket',
@@ -950,28 +1002,25 @@ function startSkill2(state: MatchState, f: FighterState, opp: FighterState): voi
           vx: f.facing * (540 + idx * 75),
           vy: -140 + idx * 95,
           radius: 26,
-          damage: 6,
+          damage: ticketDmg,
           knockbackX: f.facing * 200,
           knockbackY: -120,
           ttl: 1.4,
           piercing: false,
           dotInterval: 0,
-          label: num,
           color: '#FDE047',
           secondaryColor: '#DC2626',
           slowAmount: 0.9,
           confuseDuration: 0.7,
           gravity: 360,
         });
-      });
+      }
       break;
     }
     case 'james_jesp': {
       f.actionDuration = 0.42;
       f.actionTimer = 0.42;
       f.vx = f.facing * 120;
-      const ticketPhrases = ['E ĐẶT VÉ R ANH ƠI!', 'BAY RỒI ANH ƠI!', 'XIN NGHỈ PHÉP!', 'BOOK VÉ RỒI!'];
-      const q = ticketPhrases[state.tick % ticketPhrases.length];
       emitEvent(state, 'skill_lie', f.x, f.y - 82, f.slot, '#DC2626', 1.25);
       addCallout(state, f.x, f.y - 158, 'E ĐẶT VÉ R ANH ƠI!', '#FCA5A5', 0.95, 1.05);
       spawnProjectile(state, {
@@ -979,16 +1028,15 @@ function startSkill2(state: MatchState, f: FighterState, opp: FighterState): voi
         kind: 'boss_question',
         x: f.x + f.facing * 64,
         y: f.y - 78,
-        vx: f.facing * 560,
+        vx: f.facing * 580,
         vy: 0,
         radius: 44,
         damage: 15,
         knockbackX: f.facing * 430,
         knockbackY: -240,
-        ttl: 1.0,
+        ttl: 1.05,
         piercing: true,
         dotInterval: 0,
-        label: q,
         color: '#DC2626',
         secondaryColor: '#FEF08A',
       });
@@ -1013,7 +1061,7 @@ function startSkill2(state: MatchState, f: FighterState, opp: FighterState): voi
       f.formTimer = 2.4;
       f.vx = 0;
       emitEvent(state, 'skill_grandpa', f.x, f.y - 60, f.slot, '#F59E0B', 1.15);
-      addCallout(state, f.x, f.y - 155, 'XE ĐẨY CHĂM CHÁU!', '#FDE68A', 1.0);
+      addCallout(state, f.x, f.y - 155, 'XE ĐẨY CHĂM CHÁU!', '#FDE68A', 0.95);
       spawnProjectile(state, {
         ownerSlot: f.slot,
         kind: 'stroller',
@@ -1028,7 +1076,6 @@ function startSkill2(state: MatchState, f: FighterState, opp: FighterState): voi
         ttl: 1.8,
         piercing: true,
         dotInterval: 0,
-        label: 'XE NÔI',
         color: '#F59E0B',
         secondaryColor: '#38BDF8',
       });
@@ -1054,7 +1101,7 @@ function startSkill2(state: MatchState, f: FighterState, opp: FighterState): voi
         ttl: 3.4,
         piercing: false,
         dotInterval: 0,
-        label: 'SẮP NỔ!',
+        isTrap: true,
         color: '#DC2626',
         secondaryColor: '#FDE047',
         explodeOnEnd: true,
@@ -1175,14 +1222,13 @@ function fireUltimatePayload(state: MatchState, f: FighterState): void {
         y: GROUND_Y - 78,
         vx: f.facing * 420,
         vy: 0,
-        radius: 95,
+        radius: 96,
         damage: 11,
         knockbackX: f.facing * 380,
         knockbackY: -260,
         ttl: 2.3,
         piercing: true,
         dotInterval: 0.35,
-        label: 'THÚI KINH HOÀNG!',
         color: '#65A30D',
         secondaryColor: '#D9F99D',
         slowAmount: 2.2,
@@ -1193,7 +1239,7 @@ function fireUltimatePayload(state: MatchState, f: FighterState): void {
       f.speedBuffTimer = 5.0;
       f.specialForm = 'sprint';
       f.formTimer = 5.0;
-      f.vx = f.facing * 880;
+      f.vx = f.facing * 900;
       emitEvent(state, 'skill_sprint', f.x, f.y - 50, f.slot, '#0284C7', 1.6);
       for (let i = 0; i < 3; i++) {
         spawnProjectile(state, {
@@ -1221,7 +1267,7 @@ function fireUltimatePayload(state: MatchState, f: FighterState): void {
       emitEvent(state, 'skill_cow', f.x, f.y - 70, f.slot, '#F59E0B', 1.8);
       emitEvent(state, 'skill_lottery', f.x, f.y - 95, f.slot, '#FDE047', 1.6);
       emitEvent(state, 'heal', f.x, f.y - 95, f.slot, '#34D399', 1.0);
-      addCallout(state, f.x, f.y - 180, 'ĐỘC ĐẮC TOÀN ĐÀN BÒ!', '#FDE047', 1.4, 1.25);
+      addCallout(state, f.x, f.y - 180, 'ĐỘC ĐẮC TOÀN ĐÀN BÒ!', '#FDE047', 1.3, 1.25);
       // Stampede of 3 cows!
       for (let i = 0; i < 3; i++) {
         spawnProjectile(state, {
@@ -1238,7 +1284,6 @@ function fireUltimatePayload(state: MatchState, f: FighterState): void {
           ttl: 2.0,
           piercing: true,
           dotInterval: 0,
-          label: i === 0 ? 'BÒ ĐẦU ĐÀN!' : 'ÙM BÒ!',
           color: '#D97706',
           secondaryColor: '#FFFFFF',
         });
@@ -1259,7 +1304,6 @@ function fireUltimatePayload(state: MatchState, f: FighterState): void {
           ttl: 1.75,
           piercing: false,
           dotInterval: 0,
-          label: 'TRÚNG 2 TỶ!',
           color: '#FDE047',
           secondaryColor: '#DC2626',
           gravity: 560,
@@ -1270,12 +1314,12 @@ function fireUltimatePayload(state: MatchState, f: FighterState): void {
     case 'james_jesp': {
       // "Tới ngày" — transforms into Công Chúa Bong Bóng (Bubble Princess)!
       f.specialForm = 'princess';
-      f.formTimer = 4.0;
+      f.formTimer = 4.2;
       f.armorTimer = Math.max(f.armorTimer, 1.4);
       f.hp = Math.min(f.maxHp, f.hp + 12);
       emitEvent(state, 'skill_fangirl', f.x, f.y - 90, f.slot, '#EC4899', 1.9);
       emitEvent(state, 'heal', f.x, f.y - 105, f.slot, '#F9A8D4', 1.2);
-      addCallout(state, f.x, f.y - 188, 'CÔNG CHÚA BONG BÓNG!', '#F472B6', 1.45, 1.26);
+      addCallout(state, f.x, f.y - 188, 'CÔNG CHÚA BONG BÓNG!', '#F472B6', 1.35, 1.26);
       for (let i = 0; i < 6; i++) {
         spawnProjectile(state, {
           ownerSlot: f.slot,
@@ -1291,11 +1335,11 @@ function fireUltimatePayload(state: MatchState, f: FighterState): void {
           ttl: 2.2,
           piercing: false,
           dotInterval: 0,
-          label: i === 0 ? 'BONG BÓNG!' : undefined,
           color: i % 2 === 0 ? '#EC4899' : '#67E8F9',
           secondaryColor: '#FFFFFF',
           confuseDuration: 1.3,
           homing: i % 2 === 1,
+          bounceGround: true,
         });
       }
       break;
@@ -1306,7 +1350,7 @@ function fireUltimatePayload(state: MatchState, f: FighterState): void {
       f.actionDuration = 1.1;
       f.actionTimer = 1.1;
       f.armorTimer = 1.1;
-      f.vx = f.facing * 840;
+      f.vx = f.facing * 860;
       emitEvent(state, 'skill_tire', f.x, f.y - 50, f.slot, '#EA580C', 1.7);
       spawnProjectile(state, {
         ownerSlot: f.slot,
@@ -1333,37 +1377,38 @@ function fireUltimatePayload(state: MatchState, f: FighterState): void {
       f.hp = Math.min(f.maxHp, f.hp + 14);
       emitEvent(state, 'heal', f.x, f.y - 90, f.slot, '#34D399', 1.2);
       emitEvent(state, 'skill_grandpa', f.x, f.y - 80, f.slot, '#D97706', 1.5);
-      spawnProjectile(state, {
-        ownerSlot: f.slot,
-        kind: 'stroller',
-        x: f.x + f.facing * 70,
-        y: GROUND_Y - 46,
-        vx: f.facing * 490,
-        vy: 0,
-        radius: 52,
-        damage: 20,
-        knockbackX: f.facing * 480,
-        knockbackY: -300,
-        ttl: 1.9,
-        piercing: true,
-        dotInterval: 0,
-        label: 'SIÊU XE NÔI!',
-        color: '#D97706',
-        secondaryColor: '#38BDF8',
-      });
-      for (let i = 0; i < 3; i++) {
+      for (let s = 0; s < 2; s++) {
+        spawnProjectile(state, {
+          ownerSlot: f.slot,
+          kind: 'stroller',
+          x: clamp(f.x + f.facing * (70 - s * 78), ARENA_LEFT, ARENA_RIGHT),
+          y: GROUND_Y - 46,
+          vx: f.facing * (480 + s * 65),
+          vy: 0,
+          radius: 50,
+          damage: 13,
+          knockbackX: f.facing * 420,
+          knockbackY: -290,
+          ttl: 1.9,
+          piercing: true,
+          dotInterval: 0,
+          color: '#D97706',
+          secondaryColor: '#38BDF8',
+        });
+      }
+      for (let i = 0; i < 4; i++) {
         spawnProjectile(state, {
           ownerSlot: f.slot,
           kind: 'milk_bottle',
-          x: f.x + f.facing * (45 + i * 25),
-          y: f.y - 120 - i * 18,
-          vx: f.facing * (360 + i * 110),
-          vy: -340 - i * 50,
+          x: f.x + f.facing * (40 + i * 22),
+          y: f.y - 120 - i * 16,
+          vx: f.facing * (320 + i * 95),
+          vy: -340 - i * 45,
           radius: 26,
-          damage: 9,
-          knockbackX: f.facing * 260,
-          knockbackY: -220,
-          ttl: 1.8,
+          damage: 8,
+          knockbackX: f.facing * 240,
+          knockbackY: -210,
+          ttl: 1.85,
           piercing: false,
           dotInterval: 0,
           color: '#FEF3C7',
@@ -1376,8 +1421,7 @@ function fireUltimatePayload(state: MatchState, f: FighterState): void {
     }
     case 'than_lan': {
       emitEvent(state, 'skill_bomb', f.x, f.y - 85, f.slot, '#EA580C', 1.8);
-      const phrases = ['BÙM!', 'ĐÙNG!', 'NỔ TUNG!', 'TOANG!', 'SIÊU BOM!'];
-      phrases.forEach((phrase, idx) => {
+      for (let idx = 0; idx < 5; idx++) {
         spawnProjectile(state, {
           ownerSlot: f.slot,
           kind: 'word_bomb',
@@ -1392,13 +1436,12 @@ function fireUltimatePayload(state: MatchState, f: FighterState): void {
           ttl: 1.35 + idx * 0.12,
           piercing: false,
           dotInterval: 0,
-          label: phrase,
           color: '#DC2626',
           secondaryColor: '#FDE047',
           gravity: 960,
           explodeOnEnd: true,
         });
-      });
+      }
       break;
     }
     case 'o_chan': {
@@ -1418,11 +1461,30 @@ function fireUltimatePayload(state: MatchState, f: FighterState): void {
           ttl: 1.9,
           piercing: false,
           dotInterval: 0,
-          label: `EM GÁI #${i + 1}`,
           color: i % 2 === 0 ? '#EC4899' : '#F43F5E',
           secondaryColor: '#FDE047',
         });
       }
+      [-1, 1].forEach((dir) => {
+        spawnProjectile(state, {
+          ownerSlot: f.slot,
+          kind: 'heart_orb',
+          x: f.x + dir * 42,
+          y: f.y - 96,
+          vx: dir * 380,
+          vy: -140,
+          radius: 26,
+          damage: 8,
+          knockbackX: dir * 240,
+          knockbackY: -180,
+          ttl: 1.3,
+          piercing: false,
+          dotInterval: 0,
+          color: '#EC4899',
+          secondaryColor: '#FFFFFF',
+          homing: true,
+        });
+      });
       break;
     }
     case 'lay': {
@@ -1446,7 +1508,6 @@ function fireUltimatePayload(state: MatchState, f: FighterState): void {
           ttl: 1.25,
           piercing: true,
           dotInterval: 0,
-          label: 'DISCO YOGA!',
           color: '#14B8A6',
           secondaryColor: '#F472B6',
         });
@@ -1547,29 +1608,43 @@ function stepFighter(
   }
 
   // Handle active timed actions
+  const myTeam = f.team ?? teamOf(f.slot);
+  const getLivingEnemies = () =>
+    state.fighters.filter((e) => (e.team ?? teamOf(e.slot)) !== myTeam && e.action !== 'ko');
+
   if (f.actionTimer > 0) {
     f.actionTimer = Math.max(0, f.actionTimer - dt);
     const progress = f.actionDuration > 0 ? 1 - f.actionTimer / f.actionDuration : 1;
 
-    // Melee hit windows (3-hit combo chain!)
+    // Melee hit windows (3-hit combo chain across all living enemies in range!)
     if (f.action === 'attack' && !f.actionHitApplied && progress >= 0.28 && progress <= 0.72) {
-      const dist = Math.abs(opp.x - f.x);
-      const dy = Math.abs(opp.y - f.y);
-      const inFront = (opp.x - f.x) * f.facing >= -28;
-      if (dist <= spec.attackRange + (f.comboStep === 2 ? 14 : 0) && dy <= 98 && inFront) {
+      const isFinisher = f.comboStep === 2;
+      const dmg = spec.attackDamage + (isFinisher ? 5 : f.comboStep === 1 ? 2 : 0);
+      const reach = spec.attackRange + (isFinisher ? 14 : 0);
+      let hitAny = false;
+      for (const enemy of getLivingEnemies()) {
+        const dist = Math.abs(enemy.x - f.x);
+        const dy = Math.abs(enemy.y - f.y);
+        const inFront = (enemy.x - f.x) * f.facing >= -28;
+        if (dist <= reach && dy <= 98 && inFront) {
+          if (
+            applyDamage(
+              state,
+              f.slot,
+              enemy,
+              dmg,
+              f.facing * (isFinisher ? 390 : f.comboStep === 1 ? 230 : 170),
+              isFinisher ? -310 : f.comboStep === 1 ? -90 : 0,
+              isFinisher,
+              isFinisher ? { callout: 'DỨT ĐIỂM!', color: '#FBBF24' } : undefined
+            )
+          ) {
+            hitAny = true;
+          }
+        }
+      }
+      if (hitAny) {
         f.actionHitApplied = true;
-        const isFinisher = f.comboStep === 2;
-        const dmg = spec.attackDamage + (isFinisher ? 5 : f.comboStep === 1 ? 2 : 0);
-        applyDamage(
-          state,
-          f.slot,
-          opp,
-          dmg,
-          f.facing * (isFinisher ? 390 : f.comboStep === 1 ? 230 : 170),
-          isFinisher ? -310 : f.comboStep === 1 ? -90 : 0,
-          isFinisher,
-          isFinisher ? { callout: 'DỨT ĐIỂM!', color: '#FBBF24' } : undefined
-        );
       }
     }
 
@@ -1603,63 +1678,89 @@ function stepFighter(
       }
     }
 
-    // Contact-based special moves
+    // Contact-based special moves (multi-target single pass)
     if (f.action === 'skill1' && !f.actionHitApplied && progress >= 0.22 && progress <= 0.85) {
-      const dist = Math.abs(opp.x - f.x);
-      const dy = Math.abs(opp.y - f.y);
-      if (f.fighterId === 'chanh_tho' && dist <= 92 && dy <= 95) {
+      let hitAny = false;
+      for (const enemy of getLivingEnemies()) {
+        const dist = Math.abs(enemy.x - f.x);
+        const dy = Math.abs(enemy.y - f.y);
+        if (f.fighterId === 'chanh_tho' && dist <= 92 && dy <= 95) {
+          if (
+            applyDamage(state, f.slot, enemy, 15, f.facing * 410, -240, true, {
+              callout: 'VÈO! ADIZERO!',
+              color: '#38BDF8',
+            })
+          ) {
+            hitAny = true;
+          }
+        } else if (f.fighterId === 'bu_ngao' && dist <= 92 && dy <= 90) {
+          if (
+            applyDamage(state, f.slot, enemy, 17, f.facing * 450, -310, true, {
+              callout: 'CÁN BẸP!',
+              color: '#94A3B8',
+            })
+          ) {
+            hitAny = true;
+          }
+        } else if (f.fighterId === 'chi_nho' && dist <= 105 && dy <= 95) {
+          if (
+            applyDamage(state, f.slot, enemy, 10, f.facing * 310, -210, true, {
+              callout: 'CẮT NGỌT!',
+              color: '#F43F5E',
+            })
+          ) {
+            hitAny = true;
+          }
+        } else if (f.fighterId === 'dat_mit' && dist <= 104 && dy <= 95) {
+          if (
+            applyDamage(state, f.slot, enemy, 12, f.facing * 340, -240, true, {
+              callout: 'QUƠ GẬY!',
+              color: '#FCD34D',
+            })
+          ) {
+            hitAny = true;
+          }
+        } else if (f.fighterId === 'lay' && dist <= 95 && dy <= 95) {
+          if (
+            applyDamage(state, f.slot, enemy, 14, f.facing * 380, -250, true, {
+              callout: 'HÚC BỤNG!',
+              color: '#2DD4BF',
+            })
+          ) {
+            hitAny = true;
+          }
+        }
+      }
+      if (hitAny) {
         f.actionHitApplied = true;
-        applyDamage(state, f.slot, opp, 15, f.facing * 410, -240, true, {
-          callout: 'VÈO! ADIZERO!',
-          color: '#38BDF8',
-        });
-      } else if (f.fighterId === 'bu_ngao' && dist <= 92 && dy <= 90) {
-        f.actionHitApplied = true;
-        applyDamage(state, f.slot, opp, 17, f.facing * 450, -310, true, {
-          callout: 'CÁN BẸP!',
-          color: '#94A3B8',
-        });
-      } else if (f.fighterId === 'chi_nho' && dist <= 105 && dy <= 95) {
-        f.actionHitApplied = true;
-        applyDamage(state, f.slot, opp, 12, f.facing * 310, -210, true, {
-          callout: 'CẮT NGỌT!',
-          color: '#F43F5E',
-        });
-      } else if (f.fighterId === 'dat_mit' && dist <= 104 && dy <= 95) {
-        f.actionHitApplied = true;
-        applyDamage(state, f.slot, opp, 12, f.facing * 340, -240, true, {
-          callout: 'QUƠ GẬY!',
-          color: '#FCD34D',
-        });
-      } else if (f.fighterId === 'lay' && dist <= 95 && dy <= 95) {
-        f.actionHitApplied = true;
-        applyDamage(state, f.slot, opp, 14, f.facing * 380, -250, true, {
-          callout: 'HÚC BỤNG!',
-          color: '#2DD4BF',
-        });
       }
     }
 
-    // Skill 2 bursts
+    // Skill 2 bursts (multi-target)
     if (f.action === 'skill2' && !f.actionHitApplied) {
       if (f.fighterId === 'chi_nho' && progress >= 0.72) {
         f.actionHitApplied = true;
         state.shakeTrauma = clamp(state.shakeTrauma + 0.35, 0, 1);
-        if (Math.abs(opp.x - f.x) <= 165 && Math.abs(opp.y - f.y) <= 120) {
-          const dir = opp.x >= f.x ? 1 : -1;
-          applyDamage(state, f.slot, opp, 16, dir * 480, -360, true, {
-            callout: 'CƠ BẮP BÙNG NỔ!',
-            color: '#FBBF24',
-          });
+        emitEvent(state, 'skill_scissor', f.x, f.y - 60, f.slot, '#FBBF24', 1.4);
+        for (const enemy of getLivingEnemies()) {
+          if (Math.abs(enemy.x - f.x) <= 165 && Math.abs(enemy.y - f.y) <= 130) {
+            const dir = enemy.x >= f.x ? 1 : -1;
+            applyDamage(state, f.slot, enemy, 16, dir * 480, -390, true, {
+              callout: 'CƠ BẮP BÙNG NỔ!',
+              color: '#FBBF24',
+            });
+          }
         }
       } else if (f.fighterId === 'james_jesp' && progress >= 0.35) {
         f.actionHitApplied = true;
-        if (Math.abs(opp.x - f.x) <= 120 && Math.abs(opp.y - f.y) <= 100) {
-          applyDamage(state, f.slot, opp, 12, f.facing * 300, -220, false, {
-            callout: 'BAY RỒI ANH ƠI!',
-            color: '#F472B6',
-            confuse: 1.2,
-          });
+        for (const enemy of getLivingEnemies()) {
+          if (Math.abs(enemy.x - f.x) <= 120 && Math.abs(enemy.y - f.y) <= 100) {
+            applyDamage(state, f.slot, enemy, 12, f.facing * 300, -220, false, {
+              callout: 'BAY RỒI ANH ƠI!',
+              color: '#F472B6',
+              confuse: 1.2,
+            });
+          }
         }
       } else if (f.fighterId === 'bu_ngao' && progress >= 0.45) {
         f.actionHitApplied = true;
@@ -1687,11 +1788,20 @@ function stepFighter(
       }
     }
 
-    // Ultimate contact hits for dash/tire ults
+    // Ultimate contact hits for dash/tire ults (multi-target)
     if (f.action === 'ult' && !f.actionHitApplied && progress >= 0.25 && progress <= 0.8) {
-      if ((f.fighterId === 'bu_ngao' || f.fighterId === 'chanh_tho') && Math.abs(opp.x - f.x) <= 110) {
-        f.actionHitApplied = true;
-        applyDamage(state, f.slot, opp, 22, f.facing * 560, -360, true);
+      if (f.fighterId === 'bu_ngao' || f.fighterId === 'chanh_tho') {
+        let hitAny = false;
+        for (const enemy of getLivingEnemies()) {
+          if (Math.abs(enemy.x - f.x) <= 110 && Math.abs(enemy.y - f.y) <= 110) {
+            if (applyDamage(state, f.slot, enemy, 22, f.facing * 560, -360, true)) {
+              hitAny = true;
+            }
+          }
+        }
+        if (hitAny) {
+          f.actionHitApplied = true;
+        }
       }
     }
 
@@ -1798,7 +1908,8 @@ function stepFighter(
     const prevX = f.x;
     const prevY = f.y;
     const isAirSkill = !f.grounded && (f.action === 'skill1' || f.action === 'skill2' || f.action === 'ult');
-    f.vy += GRAVITY * (isAirSkill ? 0.42 : 1) * dt;
+    const isMeteorSlam = f.fighterId === 'bu_ngao' && f.action === 'skill2' && f.vy > 0 && !f.grounded;
+    f.vy += GRAVITY * (isMeteorSlam ? 1.55 : isAirSkill ? 0.42 : 1) * dt;
     f.x += f.vx * dt;
     f.y += f.vy * dt;
 
@@ -2075,34 +2186,24 @@ function stepProjectiles(state: MatchState, dt: number): void {
     }
 
     // Gentle homing curve for charm hearts & hypnosis spirals!
-    const pTeam = p.ownerTeam ?? teamOf(p.ownerSlot);
-    const livingEnemies = state.fighters.filter(
-      (f) => (f.team ?? teamOf(f.slot)) !== pTeam && f.action !== 'ko'
-    );
-    const target =
-      livingEnemies.sort((a, b) => Math.hypot(a.x - p.x, a.y - p.y) - Math.hypot(b.x - p.x, b.y - p.y))[0] ??
-      state.fighters.find((f) => f.slot !== p.ownerSlot) ??
-      state.fighters[0];
-    const targetSlot = target.slot;
-    if (p.homing && p.ttl > 0.25 && target) {
-      const tx = target.x - p.x;
-      const ty = target.y - 68 - p.y;
+    const pTeam = p.ownerTeam ?? findFighterBySlot(state, p.ownerSlot)?.team ?? teamOf(p.ownerSlot);
+    const livingEnemies = state.fighters
+      .filter((f) => (f.team ?? teamOf(f.slot)) !== pTeam && f.action !== 'ko')
+      .sort((a, b) => Math.hypot(a.x - p.x, a.y - p.y) - Math.hypot(b.x - p.x, b.y - p.y));
+    const nearestTarget = livingEnemies[0];
+    if (p.homing && p.ttl > 0.25 && nearestTarget) {
+      const tx = nearestTarget.x - p.x;
+      const ty = nearestTarget.y - 68 - p.y;
       const dist = Math.hypot(tx, ty) || 1;
       const spd = Math.hypot(p.vx, p.vy) || 400;
       p.vx += ((tx / dist) * spd - p.vx) * Math.min(1, dt * 3.8);
       p.vy += ((ty / dist) * spd - p.vy) * Math.min(1, dt * 3.8);
     }
 
-    // Fart cloud & fake gift trap friction
-    if (p.kind === 'fart_cloud' || p.kind === 'fake_gift') {
+    // Fart cloud friction
+    if (p.kind === 'fart_cloud') {
       p.vx *= Math.exp(-2.2 * dt);
     }
-
-    // Check collision with target fighter body (center around y - 62)
-    const dx = target.x - p.x;
-    const dy = target.y - 62 - p.y;
-    const hitDist = p.radius + 32;
-    const overlaps = dx * dx + dy * dy <= hitDist * hitDist;
 
     let consumed = false;
 
@@ -2132,96 +2233,140 @@ function stepProjectiles(state: MatchState, dt: number): void {
       }
     }
 
-    if (!consumed && overlaps && target.action !== 'ko' && state.phase === 'fighting') {
-      // Lầy Yoga reflection!
-      if (target.reflectTimer > 0 && p.kind !== 'fart_cloud' && p.kind !== 'word_mine') {
-        p.ownerSlot = targetSlot;
-        p.ownerTeam = target.team ?? teamOf(targetSlot);
-        p.vx = -p.vx * 1.15;
-        p.hitSlots = [];
-        p.ttl = Math.max(p.ttl, 0.9);
-        emitEvent(state, 'reflect', p.x, p.y, targetSlot, '#2DD4BF', 1.2);
-        addCallout(state, target.x, target.y - 155, 'PHẢN ĐÒN YOGA!', '#2DD4BF', 0.95);
-      } else if (p.dotInterval > 0) {
+    if (!consumed && state.phase === 'fighting') {
+      if (p.dotInterval > 0) {
         p.dotTimer -= dt;
         if (p.dotTimer <= 0) {
-          p.dotTimer = p.dotInterval;
-          applyDamage(state, p.ownerSlot, target, p.damage, p.knockbackX, p.knockbackY, false, {
+          let hitAnyDot = false;
+          for (const enemy of livingEnemies) {
+            const dx = enemy.x - p.x;
+            const dy = enemy.y - 62 - p.y;
+            const hitDist = p.radius + 32;
+            if (dx * dx + dy * dy <= hitDist * hitDist) {
+              hitAnyDot = true;
+              if (enemy.reflectTimer > 0 && p.kind !== 'fart_cloud' && p.kind !== 'word_mine') {
+                p.ownerSlot = enemy.slot;
+                p.ownerTeam = enemy.team ?? teamOf(enemy.slot);
+                p.vx = -p.vx * 1.15;
+                p.hitSlots = [];
+                p.ttl = Math.max(p.ttl, 0.9);
+                emitEvent(state, 'reflect', p.x, p.y, enemy.slot, '#2DD4BF', 1.2);
+                addCallout(state, enemy.x, enemy.y - 155, 'PHẢN ĐÒN YOGA!', '#2DD4BF', 0.95);
+                break;
+              }
+              applyDamage(state, p.ownerSlot, enemy, p.damage, p.knockbackX, p.knockbackY, false, {
+                slow: p.slowAmount,
+                confuse: p.confuseDuration,
+                callout: p.kind === 'fart_cloud' || p.kind === 'fart_tsunami' ? 'ỌE! THÚI!' : undefined,
+                color: p.color,
+              });
+            }
+          }
+          if (hitAnyDot) {
+            p.dotTimer = p.dotInterval;
+          }
+        }
+      } else {
+        for (const enemy of livingEnemies) {
+          const dx = enemy.x - p.x;
+          const dy = enemy.y - 62 - p.y;
+          const hitDist = p.radius + 32;
+          if (dx * dx + dy * dy > hitDist * hitDist) continue;
+
+          // Lầy Yoga reflection!
+          if (enemy.reflectTimer > 0 && p.kind !== 'fart_cloud' && p.kind !== 'word_mine') {
+            p.ownerSlot = enemy.slot;
+            p.ownerTeam = enemy.team ?? teamOf(enemy.slot);
+            p.vx = -p.vx * 1.15;
+            p.hitSlots = [];
+            p.ttl = Math.max(p.ttl, 0.9);
+            emitEvent(state, 'reflect', p.x, p.y, enemy.slot, '#2DD4BF', 1.2);
+            addCallout(state, enemy.x, enemy.y - 155, 'PHẢN ĐÒN YOGA!', '#2DD4BF', 0.95);
+            break;
+          }
+
+          if (p.hitSlots.includes(enemy.slot)) continue;
+          p.hitSlots.push(enemy.slot);
+          const heavy =
+            p.damage >= 14 ||
+            p.kind === 'boss_question' ||
+            p.kind === 'word_bomb' ||
+            p.kind === 'word_mine' ||
+            p.kind === 'mega_scissor' ||
+            p.kind === 'sonic_beam';
+
+          applyDamage(state, p.ownerSlot, enemy, p.damage, p.knockbackX, p.knockbackY, heavy, {
             slow: p.slowAmount,
             confuse: p.confuseDuration,
-            callout: p.kind === 'fart_cloud' || p.kind === 'fart_tsunami' ? 'ỌE! THÚI!' : undefined,
+            hypnotize: p.hypnotizeDuration,
+            guardBreak: p.kind === 'boss_question',
+            callout:
+              p.kind === 'boss_question'
+                ? 'PHÁ GIÁP VÉ BAY!'
+                : p.kind === 'bubble_orb'
+                  ? 'BỤP! BONG BÓNG!'
+                  : p.kind === 'cow_charge'
+                    ? 'BÒ HÚC BAY!'
+                    : p.kind === 'lottery_ticket'
+                      ? 'TRƯỢT VÉ SỐ!'
+                      : p.kind === 'hypno_spiral' || p.kind === 'hypno_pendulum'
+                        ? 'DẠ... CON TIN BỐ!'
+                        : p.kind === 'word_bomb' || p.kind === 'word_mine'
+                          ? 'BÙM!'
+                          : p.kind === 'lie_bubble'
+                            ? 'NÓI GÌ VẬY?!'
+                            : p.kind === 'fangirl_rush'
+                              ? 'A~ ĐẸP TRAI QUÁ!'
+                              : undefined,
             color: p.color,
           });
-        }
-      } else if (!p.hitSlots.includes(targetSlot)) {
-        p.hitSlots.push(targetSlot);
-        const heavy =
-          p.damage >= 14 ||
-          p.kind === 'boss_question' ||
-          p.kind === 'word_bomb' ||
-          p.kind === 'word_mine' ||
-          p.kind === 'mega_scissor' ||
-          p.kind === 'sonic_beam';
 
-        applyDamage(state, p.ownerSlot, target, p.damage, p.knockbackX, p.knockbackY, heavy, {
-          slow: p.slowAmount,
-          confuse: p.confuseDuration,
-          hypnotize: p.hypnotizeDuration,
-          guardBreak: p.kind === 'boss_question',
-          callout:
-            p.kind === 'boss_question'
-              ? 'PHÁ GIÁP VÉ BAY!'
-              : p.kind === 'bubble_orb'
-                ? 'BỤP! BONG BÓNG!'
-              : p.kind === 'cow_charge'
-              ? 'BÒ HÚC BAY!'
-              : p.kind === 'lottery_ticket'
-                ? 'TRƯỢT VÉ SỐ!'
-                : p.kind === 'fake_gift'
-              ? 'BỊ LỪA RỒI CON!'
-              : p.kind === 'hypno_spiral' || p.kind === 'hypno_pendulum'
-                ? 'DẠ... CON TIN BỐ!'
-                : p.kind === 'word_bomb' || p.kind === 'word_mine'
-                  ? 'BÙM!'
-                  : p.kind === 'lie_bubble'
-                    ? 'NÓI GÌ VẬY?!'
-                    : p.kind === 'fangirl_rush'
-                      ? 'A~ ĐẸP TRAI QUÁ!'
-                      : undefined,
-          color: p.color,
-        });
+          if (p.kind === 'word_bomb' || p.kind === 'word_mine') {
+            emitEvent(state, 'skill_bomb', p.x, p.y, p.ownerSlot, '#EA580C', 1.5);
+            state.shakeTrauma = clamp(state.shakeTrauma + 0.4, 0, 1);
+          }
 
-        // Bố Khang steals +12 Nộ when opponent falls for his fake gift trap!
-        if (p.kind === 'fake_gift') {
-          const caster = findFighterBySlot(state, p.ownerSlot) ?? state.fighters[0];
-          caster.energy = clamp(caster.energy + 12, 0, caster.maxEnergy);
-          emitEvent(state, 'skill_bluff_trap', p.x, p.y, p.ownerSlot, '#FDE047', 1.5);
-          state.shakeTrauma = clamp(state.shakeTrauma + 0.36, 0, 1);
-        }
-
-        if (p.kind === 'word_bomb' || p.kind === 'word_mine') {
-          emitEvent(state, 'skill_bomb', p.x, p.y, p.ownerSlot, '#EA580C', 1.5);
-          state.shakeTrauma = clamp(state.shakeTrauma + 0.4, 0, 1);
-        }
-
-        if (!p.piercing) {
-          consumed = true;
+          if (!p.piercing) {
+            if (p.explodeOnEnd) {
+              if (p.kind !== 'word_bomb' && p.kind !== 'word_mine') {
+                emitEvent(state, 'skill_bomb', p.x, p.y, p.ownerSlot, '#F97316', 1.4);
+                state.shakeTrauma = clamp(state.shakeTrauma + 0.35, 0, 1);
+              }
+              addCallout(state, p.x, p.y - 45, 'BÙM!', '#FB923C', 0.85, 1.2);
+              for (const blastEnemy of livingEnemies) {
+                const blastDist = Math.hypot(blastEnemy.x - p.x, blastEnemy.y - 62 - p.y);
+                if (blastDist <= p.radius + 78 && !p.hitSlots.includes(blastEnemy.slot)) {
+                  p.hitSlots.push(blastEnemy.slot);
+                  const dir = blastEnemy.x >= p.x ? 1 : -1;
+                  applyDamage(state, p.ownerSlot, blastEnemy, p.damage, dir * 380, -340, true, {
+                    callout: 'NỔ BANH XÁC!',
+                    color: '#F97316',
+                  });
+                }
+              }
+            }
+            consumed = true;
+            break;
+          }
         }
       }
     }
 
-    // Explode on timeout for bombs/mines
+    // Explode on timeout for bombs/mines across ALL living enemies in blast radius
     if (!consumed && p.ttl <= 0 && p.explodeOnEnd) {
       emitEvent(state, 'skill_bomb', p.x, p.y, p.ownerSlot, '#F97316', 1.4);
       addCallout(state, p.x, p.y - 45, 'BÙM!', '#FB923C', 0.85, 1.2);
       state.shakeTrauma = clamp(state.shakeTrauma + 0.35, 0, 1);
-      const blastDist = Math.hypot(target.x - p.x, target.y - 62 - p.y);
-      if (blastDist <= p.radius + 78 && !p.hitSlots.includes(targetSlot)) {
-        const dir = target.x >= p.x ? 1 : -1;
-        applyDamage(state, p.ownerSlot, target, p.damage, dir * 380, -340, true, {
-          callout: 'NỔ BANH XÁC!',
-          color: '#F97316',
-        });
+      for (const enemy of livingEnemies) {
+        const blastDist = Math.hypot(enemy.x - p.x, enemy.y - 62 - p.y);
+        if (blastDist <= p.radius + 78 && !p.hitSlots.includes(enemy.slot)) {
+          p.hitSlots.push(enemy.slot);
+          const dir = enemy.x >= p.x ? 1 : -1;
+          applyDamage(state, p.ownerSlot, enemy, p.damage, dir * 380, -340, true, {
+            callout: 'NỔ BANH XÁC!',
+            color: '#F97316',
+          });
+        }
       }
       consumed = true;
     }
@@ -2504,11 +2649,19 @@ export function stepMatch(
       if (t0 > t1) {
         state.wins[0] += 1;
         state.roundWinnerSlot = 0;
-        for (const f of state.fighters) if ((f.team ?? teamOf(f.slot)) === 0) f.action = 'victory';
+        for (const f of state.fighters) {
+          if ((f.team ?? teamOf(f.slot)) === 0 && f.action !== 'ko' && f.hp > 0) {
+            f.action = 'victory';
+          }
+        }
       } else if (t1 > t0) {
         state.wins[1] += 1;
         state.roundWinnerSlot = 1;
-        for (const f of state.fighters) if ((f.team ?? teamOf(f.slot)) === 1) f.action = 'victory';
+        for (const f of state.fighters) {
+          if ((f.team ?? teamOf(f.slot)) === 1 && f.action !== 'ko' && f.hp > 0) {
+            f.action = 'victory';
+          }
+        }
       } else {
         state.roundWinnerSlot = 'draw';
       }

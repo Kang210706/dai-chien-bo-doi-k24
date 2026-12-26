@@ -1,9 +1,10 @@
 import { memo, useEffect, useRef } from 'react';
 import { renderFighterPortrait } from '../game/renderer.ts';
-import type { FighterId } from '../game/types.ts';
+import type { FighterId, SkinId } from '../game/types.ts';
 
 interface FighterPortraitCanvasProps {
   fighterId: FighterId;
+  skinId?: SkinId;
   width?: number;
   height?: number;
   animated?: boolean;
@@ -12,6 +13,7 @@ interface FighterPortraitCanvasProps {
 
 export const FighterPortraitCanvas = memo(function FighterPortraitCanvas({
   fighterId,
+  skinId = 'default',
   width = 160,
   height = 160,
   animated = false,
@@ -32,7 +34,7 @@ export const FighterPortraitCanvas = memo(function FighterPortraitCanvas({
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
     if (!animated) {
-      renderFighterPortrait(ctx, width, height, fighterId, 0.4);
+      renderFighterPortrait(ctx, width, height, fighterId, 0.4, skinId);
       return;
     }
 
@@ -42,14 +44,14 @@ export const FighterPortraitCanvas = memo(function FighterPortraitCanvas({
     const tick = (now: number) => {
       if (now - lastDraw >= 50) {
         lastDraw = now;
-        renderFighterPortrait(ctx, width, height, fighterId, (now - start) / 1000);
+        renderFighterPortrait(ctx, width, height, fighterId, (now - start) / 1000, skinId);
       }
       rafId = requestAnimationFrame(tick);
     };
     rafId = requestAnimationFrame(tick);
 
     return () => cancelAnimationFrame(rafId);
-  }, [fighterId, width, height, animated]);
+  }, [fighterId, skinId, width, height, animated]);
 
   return (
     <canvas

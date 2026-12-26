@@ -34,6 +34,124 @@ export type FighterAction =
 
 export type SpecialForm = 'none' | 'tire' | 'grandpa' | 'yoga' | 'aerobics' | 'flex' | 'sprint' | 'princess';
 
+export type SkinId = 'default' | 'skin_1' | 'skin_2' | 'skin_3' | 'skin_4';
+
+export type SkinAnimStyle =
+  | 'classic'
+  | 'martial'
+  | 'royal'
+  | 'cyber'
+  | 'comedy';
+
+export type SkinVfxStyle =
+  | 'standard'
+  | 'sakura_blade'
+  | 'neon_arc'
+  | 'golden_spark'
+  | 'bubble_pop'
+  | 'toxic_flame'
+  | 'frost_crystal'
+  | 'confetti_party'
+  | 'inferno'
+  | 'retro_pixel';
+
+export type SkinSfxStyle =
+  | 'classic'
+  | 'brass_comedy'
+  | 'cyber_synth'
+  | 'royal_chime'
+  | 'heavy_bass';
+
+export type SkinOutfitTheme =
+  | 'polo'
+  | 'street'
+  | 'royal'
+  | 'cyber'
+  | 'suit'
+  | 'sport'
+  | 'retro'
+  | 'comedy';
+
+export type SkinHeadgear =
+  | 'none'
+  | 'crown'
+  | 'visor'
+  | 'cap'
+  | 'halo'
+  | 'helmet'
+  | 'bandana'
+  | 'horns'
+  | 'non_la'
+  | 'flower';
+
+export type SkinPropVariant =
+  | 'default'
+  | 'barber_shears'
+  | 'crab_claws'
+  | 'plasma_blade'
+  | 'moon_wand_scissors'
+  | 'durian'
+  | 'hazmat_pack'
+  | 'chili_pepper'
+  | 'skunk_perfume'
+  | 'delivery_box'
+  | 'lightning_wings'
+  | 'cheetah_tail'
+  | 'kunai_scroll'
+  | 'gold_bullion'
+  | 'cowboy_lasso'
+  | 'bamboo_buffalo'
+  | 'matador_cape'
+  | 'captain_jet'
+  | 'idol_bubble_wand'
+  | 'flamingo_float'
+  | 'coffee_deadline'
+  | 'f1_helmet'
+  | 'bulldozer_tread'
+  | 'donut_sprinkles'
+  | 'tron_wheel'
+  | 'taichi_sling'
+  | 'candy_cane_sleigh'
+  | 'wizard_staff'
+  | 'beach_umbrella'
+  | 'dino_ridge'
+  | 'firework_tubes'
+  | 'frying_pan'
+  | 'specops_c4'
+  | 'kpop_lightstick'
+  | 'cupid_bow'
+  | 'mafia_rose'
+  | 'royal_bouquet'
+  | 'boombox_80s'
+  | 'monk_beads'
+  | 'dj_turntable'
+  | 'panda_bamboo';
+
+export interface SkinDef {
+  id: SkinId;
+  skinKey: string;
+  fighterId: FighterId;
+  name: string;
+  tagline: string;
+  badgeColor: string;
+  primaryColor: string;
+  secondaryColor: string;
+  accentColor: string;
+  inkColor: string;
+  skinToneOverride?: string;
+  lipColor: string;
+  hairColorOverride?: string;
+  outfitTheme: SkinOutfitTheme;
+  headgear: SkinHeadgear;
+  propVariant: SkinPropVariant;
+  animStyle: SkinAnimStyle;
+  vfxStyle: SkinVfxStyle;
+  sfxStyle: SkinSfxStyle;
+  pitchMult: number;
+  oscWave: 'triangle' | 'sawtooth' | 'square' | 'sine';
+  accentHarmonic?: number;
+}
+
 export interface SkillSpec {
   name: string;
   shortName: string;
@@ -93,6 +211,7 @@ export interface FighterState {
   slot: number;
   team?: 0 | 1;
   fighterId: FighterId;
+  skinId?: SkinId;
   x: number;
   y: number;
   vx: number;
@@ -146,7 +265,6 @@ export type ProjectileKind =
   | 'music_note'
   | 'mic_feedback'
   | 'hypno_spiral'
-  | 'fake_gift'
   | 'hypno_pendulum'
   | 'cow_charge'
   | 'lottery_ticket'
@@ -279,6 +397,8 @@ export interface MatchEvent {
   x: number;
   y: number;
   slot?: number;
+  fighterId?: FighterId;
+  skinId?: SkinId;
   color?: string;
   intensity?: number;
 }
@@ -330,6 +450,7 @@ export interface RoomPlayerInfo {
   seat?: number;
   name: string;
   fighterId: FighterId;
+  skinId?: SkinId;
   ready: boolean;
   connected: boolean;
 }
@@ -337,6 +458,8 @@ export interface RoomPlayerInfo {
 export interface RoomSnapshot {
   code: string;
   status: 'waiting' | 'selecting' | 'playing' | 'finished';
+  /** Slot of the current room host (migrates to a connected player when host leaves). */
+  hostSlot?: number;
   teamSize?: 1 | 2;
   maxPlayers?: number;
   customMode?: boolean;
@@ -349,7 +472,9 @@ export interface RoomSnapshot {
 export type ClientMessage =
   | { type: 'create_room'; playerName: string; teamSize?: 1 | 2; customMode?: boolean }
   | { type: 'join_room'; code: string; playerName: string }
-  | { type: 'select_fighter'; fighterId: FighterId }
+  | { type: 'resume_session'; token: string }
+  | { type: 'select_fighter'; fighterId: FighterId; skinId?: SkinId }
+  | { type: 'select_skin'; skinId: SkinId }
   | { type: 'set_team'; team: 0 | 1 }
   | { type: 'move_seat'; seat: number }
   | { type: 'set_hp_multiplier'; hpMultiplier: number }
@@ -363,8 +488,9 @@ export type ClientMessage =
   | { type: 'leave_room' };
 
 export type ServerMessage =
-  | { type: 'room_joined'; code: string; slot: number; room: RoomSnapshot }
+  | { type: 'room_joined'; code: string; slot: number; room: RoomSnapshot; sessionToken: string }
   | { type: 'room_update'; room: RoomSnapshot }
+  | { type: 'room_notice'; message: string; tone?: 'info' | 'warn' }
   | { type: 'room_error'; message: string }
   | { type: 'match_state'; state: MatchState; events: MatchEvent[] }
   | { type: 'server_pong'; ts: number }

@@ -1,10 +1,12 @@
 import express from 'express';
 import http from 'http';
 import path from 'path';
+import { randomBytes } from 'crypto';
 import { fileURLToPath } from 'url';
 import { WebSocketServer, WebSocket } from 'ws';
-import { createCustomMatchState, emptyInput, stepMatch } from './src/game/engine.ts';
+import { createCustomMatchState, emptyInput, stepMatch, WINS_NEEDED } from './src/game/engine.ts';
 import { FIGHTER_ROSTER } from './src/game/roster.ts';
+import { isValidSkinId } from './src/game/skins.ts';
 import type {
   ClientMessage,
   FighterId,
@@ -14,6 +16,7 @@ import type {
   RoomPlayerInfo,
   RoomSnapshot,
   ServerMessage,
+  SkinId,
 } from './src/game/types.ts';
 import { generateRoomCode, isValidRoomCode, normalizeRoomCode } from './src/shared/roomLogic.ts';
 
@@ -41,20 +44,25 @@ const emptyEdges = (): InputEdges => ({
 });
 
 interface ConnectedPlayer {
-  ws: WebSocket;
+  ws: WebSocket | null;
   slot: number;
   team: 0 | 1;
   seat: number;
   name: string;
   fighterId: FighterId;
+  skinId: SkinId;
   ready: boolean;
   input: InputState;
   pendingEdges: InputEdges;
+  /** Secret stored by the client so it can reclaim this exact slot after a refresh / 4G drop. */
+  token: string;
+  disconnectedAt: number | null;
 }
 
 interface GameRoom {
   code: string;
   status: 'waiting' | 'selecting' | 'playing' | 'finished';
+  hostSlot: number;
   teamSize: 1 | 2;
   customMode: boolean;
   hpMultiplier: number;
@@ -72,6 +80,16 @@ interface GameRoom {
 const rooms = new Map<string, GameRoom>();
 const socketRoomMap = new Map<WebSocket, { room: GameRoom; slot: number }>();
 
+const RECONNECT_GRACE_MS = 30_000;
+const MAX_ROOMS = Number(process.env.MAX_ROOMS || 500);
+const WS_MAX_PAYLOAD_BYTES = 8 * 1024;
+const TICK_HZ = 60;
+const TICK_DT = 1 / TICK_HZ;
+
+const newSessionToken = (): string => randomBytes(18).toString('base64url');
+const isConnected = (p: ConnectedPlayer | null | undefined): boolean =>
+  Boolean(p && p.ws && p.ws.readyState === WebSocket.OPEN);
+
 const r1 = (n: number) => Math.round(n * 10) / 10;
 const r2 = (n: number) => Math.round(n * 100) / 100;
 
@@ -87,6 +105,7 @@ function slimFighter(f: MatchState['fighters'][0]) {
     maxHp: f.maxHp,
     energy: Math.round(f.energy),
   };
+  if (f.skinId && f.skinId !== 'default') out.skinId = f.skinId;
   if (f.team !== undefined) out.team = f.team;
   if (Math.abs(f.vx) >= 1) out.vx = Math.round(f.vx);
   if (Math.abs(f.vy) >= 1) out.vy = Math.round(f.vy);
@@ -207,13 +226,15 @@ function toRoomSnapshot(room: GameRoom): RoomSnapshot {
       seat: p.seat,
       name: p.name,
       fighterId: p.fighterId,
+      skinId: p.skinId,
       ready: p.ready,
-      connected: p.ws.readyState === WebSocket.OPEN,
+      connected: Boolean(p.ws && p.ws.readyState === WebSocket.OPEN),
     };
   };
   return {
     code: room.code,
     status: room.status,
+    hostSlot: room.hostSlot,
     teamSize: room.teamSize,
     maxPlayers: room.players.length,
     customMode: room.customMode,
@@ -232,7 +253,11 @@ function broadcastRoomUpdate(room: GameRoom): void {
 }
 
 function sanitizeName(raw: string, fallback: string): string {
-  const cleaned = String(raw || '').trim().slice(0, 18);
+  const cleaned = String(raw || '')
+    .replace(/[\u0000-\u001f\u007f]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 18);
   return cleaned.length > 0 ? cleaned : fallback;
 }
 
@@ -252,15 +277,19 @@ function sanitizeInput(raw: unknown): InputState {
   };
 }
 
-function leaveCurrentRoom(ws: WebSocket): void {
-  const entry = socketRoomMap.get(ws);
-  if (!entry) return;
-  const { room, slot } = entry;
-  socketRoomMap.delete(ws);
+function promoteHost(room: GameRoom): void {
+  const current = room.players[room.hostSlot];
+  if (isConnected(current)) return;
+  const next = room.players.find((p) => isConnected(p));
+  if (next) room.hostSlot = next.slot;
+}
 
-  if (room.players[slot]?.ws === ws) {
-    room.players[slot] = null;
-  }
+function removePlayerFromRoom(room: GameRoom, slot: number): void {
+  const player = room.players[slot];
+  if (!player) return;
+  if (player.ws) socketRoomMap.delete(player.ws);
+  room.players[slot] = null;
+  player.ws = null;
 
   const remaining = room.players.filter((p): p is ConnectedPlayer => p !== null);
   if (remaining.length === 0) {
@@ -268,10 +297,63 @@ function leaveCurrentRoom(ws: WebSocket): void {
     return;
   }
 
+  if (room.hostSlot === slot) room.hostSlot = remaining[0].slot;
+  promoteHost(room);
+  room.lastActivity = Date.now();
+
+  // Resilient 5v5 mid-match disconnect: keep the match running as long as both teams still have players!
+  if (room.customMode && room.status === 'playing' && room.match && hasBothTeams(room)) {
+    const departedFighter = room.match.fighters.find((f) => f.slot === slot);
+    if (departedFighter) {
+      departedFighter.hp = 0;
+      departedFighter.action = 'ko';
+      departedFighter.specialForm = 'none';
+      departedFighter.vx = 0;
+      departedFighter.vy = 0;
+      departedFighter.armorTimer = 0;
+      departedFighter.reflectTimer = 0;
+
+      const departedTeam: 0 | 1 = (departedFighter.team ?? (departedFighter.slot % 2 === 0 ? 0 : 1)) as 0 | 1;
+      const oppTeam: 0 | 1 = departedTeam === 0 ? 1 : 0;
+      const anyLivingOnDepartedTeam = room.match.fighters.some(
+        (f) => (f.team ?? (f.slot % 2 === 0 ? 0 : 1)) === departedTeam && f.action !== 'ko' && f.hp > 0
+      );
+      if (room.match.phase === 'fighting' && !anyLivingOnDepartedTeam) {
+        room.match.wins[oppTeam] += 1;
+        room.match.roundWinnerSlot = oppTeam;
+        for (const f of room.match.fighters) {
+          if ((f.team ?? (f.slot % 2 === 0 ? 0 : 1)) === oppTeam && f.action !== 'ko') {
+            f.action = 'victory';
+          }
+        }
+        room.match.phase = 'round_end';
+        room.match.phaseTimer = room.match.wins[oppTeam] >= WINS_NEEDED ? 1.4 : 1.8;
+      }
+    }
+
+    const slim = slimMatchState(room.match);
+    for (const p of remaining) {
+      sendMsg(p.ws, {
+        type: 'room_notice',
+        tone: 'warn',
+        message: `${player.name} đã rời trận.`,
+      });
+      sendMsg(p.ws, { type: 'match_state', state: slim, events: [] });
+    }
+    broadcastRoomUpdate(room);
+    return;
+  }
+
   room.match = null;
   room.pendingEvents = [];
   room.rematchVotes.clear();
-  room.status = room.customMode ? 'selecting' : remaining.length < room.teamSize * 2 ? 'waiting' : 'selecting';
+  if (room.status === 'waiting') {
+    room.status = 'waiting';
+  } else if (!hasBothTeams(room) || (!room.customMode && remaining.length < room.teamSize * 2)) {
+    room.status = 'waiting';
+  } else {
+    room.status = 'selecting';
+  }
   if (room.status === 'selecting') {
     room.pickTimer = 30;
     room.pickTickAccum = 0;
@@ -281,15 +363,81 @@ function leaveCurrentRoom(ws: WebSocket): void {
     p.input = emptyInput();
     p.pendingEdges = emptyEdges();
   }
-  room.lastActivity = Date.now();
 
   for (const p of remaining) {
     sendMsg(p.ws, {
       type: 'opponent_disconnected',
-      message: 'Một người chơi đã rời phòng. Chờ người khác vào đủ để chiến tiếp nhé!',
+      message: `${player.name} đã rời phòng. Chờ người khác vào đủ để chiến tiếp nhé!`,
     });
   }
   broadcastRoomUpdate(room);
+}
+
+/** Explicit leave / switching rooms: remove immediately. */
+function leaveCurrentRoom(ws: WebSocket): void {
+  const entry = socketRoomMap.get(ws);
+  if (!entry) return;
+  socketRoomMap.delete(ws);
+  const { room, slot } = entry;
+  if (room.players[slot]?.ws !== ws) return;
+  removePlayerFromRoom(room, slot);
+}
+
+/**
+ * Unexpected socket close: park the slot for RECONNECT_GRACE_MS instead of
+ * nuking the whole match for everyone. A refresh / mobile network handoff can
+ * now resume with the same session token, including mid-battle.
+ */
+function handleSocketClosed(ws: WebSocket): void {
+  const entry = socketRoomMap.get(ws);
+  if (!entry) return;
+  socketRoomMap.delete(ws);
+  const { room, slot } = entry;
+  const player = room.players[slot];
+  if (!player || player.ws !== ws) return;
+
+  player.ws = null;
+  player.disconnectedAt = Date.now();
+  player.input = emptyInput();
+  player.pendingEdges = emptyEdges();
+  promoteHost(room);
+
+  for (const p of room.players) {
+    if (!p?.ws || p.ws.readyState !== WebSocket.OPEN) continue;
+    sendMsg(p.ws, {
+      type: 'room_notice',
+      tone: 'warn',
+      message: `${player.name} đang mất kết nối – đang chờ kết nối lại (tối đa ${RECONNECT_GRACE_MS / 1000} giây)…`,
+    });
+  }
+  broadcastRoomUpdate(room);
+}
+
+function sweepDisconnectedPlayers(now: number): void {
+  for (const room of Array.from(rooms.values())) {
+    if (!rooms.has(room.code)) continue;
+    for (let slot = 0; slot < room.players.length; slot++) {
+      const p = room.players[slot];
+      if (p && p.ws === null && p.disconnectedAt !== null && now - p.disconnectedAt >= RECONNECT_GRACE_MS) {
+        removePlayerFromRoom(room, slot);
+        if (!rooms.has(room.code)) break;
+      }
+    }
+  }
+}
+
+function disposeRoom(room: GameRoom, message: string): void {
+  for (const p of room.players) {
+    if (!p?.ws) continue;
+    sendMsg(p.ws, { type: 'room_error', message });
+    socketRoomMap.delete(p.ws);
+    try {
+      p.ws.close(4001, 'room_expired');
+    } catch {
+      // ignore close races
+    }
+  }
+  rooms.delete(room.code);
 }
 
 function hasBothTeams(room: GameRoom): boolean {
@@ -311,10 +459,17 @@ function startRoomMatch(room: GameRoom): void {
     p.input = emptyInput();
     p.pendingEdges = emptyEdges();
   }
-  room.match = createCustomMatchState(
-    active.map((p) => ({ slot: p.slot, fighterId: p.fighterId, team: p.team })),
-    room.hpMultiplier
-  );
+  const entries = active.map((p) => ({
+    slot: p.slot,
+    fighterId: p.fighterId,
+    team: p.team,
+    skinId: p.skinId,
+  }));
+  room.match = createCustomMatchState(entries, room.hpMultiplier);
+  for (const f of room.match.fighters) {
+    const p = room.players[f.slot];
+    if (p) f.skinId = p.skinId;
+  }
   room.match.stageTheme = room.stageTheme;
   room.pendingEvents = [];
   room.rematchVotes.clear();
@@ -327,16 +482,80 @@ function startRoomMatch(room: GameRoom): void {
   }
 }
 
+function isOriginAllowed(req: http.IncomingMessage): boolean {
+  const origin = req.headers.origin;
+  if (!origin) return true; // non-browser clients / health probes
+  try {
+    const parsed = new URL(origin);
+    if (req.headers.host && parsed.host === req.headers.host) return true;
+    const extra = (process.env.ALLOWED_ORIGINS ?? '')
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (extra.includes(origin)) return true;
+    // Vite dev server runs on another localhost port and proxies /ws here.
+    if (process.env.NODE_ENV !== 'production' && (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1')) {
+      return true;
+    }
+  } catch {
+    // malformed Origin header -> reject below
+  }
+  return false;
+}
+
+interface SocketRate {
+  tokens: number;
+  updatedAt: number;
+}
+const socketRates = new WeakMap<WebSocket, SocketRate>();
+
+/** Token bucket per socket: ~120 messages/s sustained, burst 240. Lobby actions cost 10. */
+function takeMessageToken(ws: WebSocket, cost: number): boolean {
+  const now = Date.now();
+  let bucket = socketRates.get(ws);
+  if (!bucket) {
+    bucket = { tokens: 240, updatedAt: now };
+    socketRates.set(ws, bucket);
+  }
+  const elapsed = Math.max(0, now - bucket.updatedAt) / 1000;
+  bucket.tokens = Math.min(240, bucket.tokens + elapsed * 120);
+  bucket.updatedAt = now;
+  if (bucket.tokens < cost) return false;
+  bucket.tokens -= cost;
+  return true;
+}
+
+function sendRoomJoined(ws: WebSocket, room: GameRoom, slot: number): void {
+  const player = room.players[slot];
+  if (!player) return;
+  sendMsg(ws, {
+    type: 'room_joined',
+    code: room.code,
+    slot,
+    room: toRoomSnapshot(room),
+    sessionToken: player.token,
+  });
+}
+
 async function startServer(): Promise<void> {
   const app = express();
   const server = http.createServer(app);
-  const wss = new WebSocketServer({ noServer: true, perMessageDeflate: false });
+  const wss = new WebSocketServer({
+    noServer: true,
+    perMessageDeflate: false,
+    maxPayload: WS_MAX_PAYLOAD_BYTES,
+  });
   const aliveSockets = new WeakSet<WebSocket>();
 
   server.on('upgrade', (req, socket, head) => {
     try {
       const reqUrl = new URL(req.url ?? '/', `http://${req.headers.host ?? 'localhost'}`);
       if (reqUrl.pathname === '/ws') {
+        if (!isOriginAllowed(req)) {
+          socket.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
+          socket.destroy();
+          return;
+        }
         if ('setNoDelay' in socket && typeof socket.setNoDelay === 'function') {
           socket.setNoDelay(true);
         }
@@ -368,6 +587,7 @@ async function startServer(): Promise<void> {
     const rawSock = (ws as unknown as { _socket?: { setNoDelay?: (on: boolean) => void } })._socket;
     rawSock?.setNoDelay?.(true);
     aliveSockets.add(ws);
+    socketRates.set(ws, { tokens: 240, updatedAt: Date.now() });
     ws.on('pong', () => {
       aliveSockets.add(ws);
     });
@@ -379,13 +599,70 @@ async function startServer(): Promise<void> {
       } catch {
         return;
       }
+      if (!msg || typeof msg !== 'object' || typeof msg.type !== 'string') return;
+      const lobbyAction = msg.type === 'create_room' || msg.type === 'join_room';
+      if (!takeMessageToken(ws, lobbyAction ? 10 : 1)) return;
 
       if (msg.type === 'client_ping') {
         sendMsg(ws, { type: 'server_pong', ts: Number(msg.ts) || Date.now() });
         return;
       }
 
+      if (msg.type === 'resume_session') {
+        const token = typeof msg.token === 'string' ? msg.token : '';
+        if (token.length < 16) {
+          sendMsg(ws, { type: 'room_error', message: 'Phiên chơi không hợp lệ. Hãy vào phòng lại nhé!' });
+          return;
+        }
+        let foundRoom: GameRoom | null = null;
+        let foundSlot = -1;
+        for (const room of rooms.values()) {
+          const idx = room.players.findIndex((p) => p && p.token === token);
+          if (idx !== -1) {
+            foundRoom = room;
+            foundSlot = idx;
+            break;
+          }
+        }
+        if (!foundRoom || foundSlot === -1) {
+          sendMsg(ws, { type: 'room_error', message: 'Phiên chơi đã hết hạn (phòng đã đóng hoặc quá 30 giây mất kết nối). Hãy tạo / vào phòng mới nhé!' });
+          return;
+        }
+        if (socketRoomMap.has(ws)) leaveCurrentRoom(ws);
+        const player = foundRoom.players[foundSlot]!;
+        const oldWs = player.ws;
+        if (oldWs && oldWs !== ws) {
+          socketRoomMap.delete(oldWs);
+          try {
+            oldWs.close(4000, 'session_resumed_elsewhere');
+          } catch {
+            // already closing
+          }
+        }
+        player.ws = ws;
+        player.disconnectedAt = null;
+        foundRoom.lastActivity = Date.now();
+        socketRoomMap.set(ws, { room: foundRoom, slot: foundSlot });
+        promoteHost(foundRoom);
+        sendRoomJoined(ws, foundRoom, foundSlot);
+        if ((foundRoom.status === 'playing' || foundRoom.status === 'finished') && foundRoom.match) {
+          sendMsg(ws, { type: 'match_state', state: slimMatchState(foundRoom.match), events: foundRoom.pendingEvents });
+        }
+        for (const p of foundRoom.players) {
+          if (p && p.ws === ws) continue;
+          if (p?.ws && p.ws.readyState === WebSocket.OPEN) {
+            sendMsg(p.ws, { type: 'room_notice', message: `${player.name} đã kết nối lại!`, tone: 'info' });
+          }
+        }
+        broadcastRoomUpdate(foundRoom);
+        return;
+      }
+
       if (msg.type === 'create_room') {
+        if (rooms.size >= MAX_ROOMS) {
+          sendMsg(ws, { type: 'room_error', message: 'Máy chủ đang đông phòng quá, bạn thử lại sau ít phút nhé!' });
+          return;
+        }
         leaveCurrentRoom(ws);
         const existing = new Set(rooms.keys());
         const code = generateRoomCode(existing);
@@ -399,15 +676,19 @@ async function startServer(): Promise<void> {
           seat: customMode ? 2 : 0, // Host starts right in the center seat (like Arena of Valor!)
           name: sanitizeName(msg.playerName, 'Chiến thần 1'),
           fighterId: 'bo_khang',
+          skinId: 'default',
           ready: false,
           input: emptyInput(),
           pendingEdges: emptyEdges(),
+          token: newSessionToken(),
+          disconnectedAt: null,
         };
         const slots: (ConnectedPlayer | null)[] = new Array(maxSlots).fill(null);
         slots[0] = player;
         const room: GameRoom = {
           code,
           status: 'waiting',
+          hostSlot: 0,
           teamSize,
           customMode,
           hpMultiplier: 1,
@@ -423,7 +704,7 @@ async function startServer(): Promise<void> {
         };
         rooms.set(code, room);
         socketRoomMap.set(ws, { room, slot: 0 });
-        sendMsg(ws, { type: 'room_joined', code, slot: 0, room: toRoomSnapshot(room) });
+        sendRoomJoined(ws, room, 0);
         return;
       }
 
@@ -463,9 +744,12 @@ async function startServer(): Promise<void> {
           seat: openSeat,
           name: sanitizeName(msg.playerName, `Chiến thần ${openSlot + 1}`),
           fighterId: defaultFighters[openSlot % defaultFighters.length],
+          skinId: 'default',
           ready: false,
           input: emptyInput(),
           pendingEdges: emptyEdges(),
+          token: newSessionToken(),
+          disconnectedAt: null,
         };
         room.players[openSlot] = player;
         // Always stay in 'waiting' (Team Selection Lobby) until players pick sides & confirm!
@@ -475,7 +759,7 @@ async function startServer(): Promise<void> {
         room.lastActivity = Date.now();
         socketRoomMap.set(ws, { room, slot: openSlot });
 
-        sendMsg(ws, { type: 'room_joined', code: room.code, slot: openSlot, room: toRoomSnapshot(room) });
+        sendRoomJoined(ws, room, openSlot);
         broadcastRoomUpdate(room);
         return;
       }
@@ -491,6 +775,17 @@ async function startServer(): Promise<void> {
         if (room.status === 'playing') return;
         if (VALID_FIGHTERS.has(msg.fighterId)) {
           player.fighterId = msg.fighterId;
+          player.skinId = isValidSkinId(msg.skinId) ? msg.skinId : 'default';
+          player.ready = false;
+          broadcastRoomUpdate(room);
+        }
+        return;
+      }
+
+      if (msg.type === 'select_skin') {
+        if (room.status === 'playing') return;
+        if (isValidSkinId(msg.skinId)) {
+          player.skinId = msg.skinId;
           player.ready = false;
           broadcastRoomUpdate(room);
         }
@@ -498,7 +793,7 @@ async function startServer(): Promise<void> {
       }
 
       if (msg.type === 'set_hp_multiplier') {
-        if (room.status === 'playing' || slot !== 0) return;
+        if (room.status === 'playing' || slot !== room.hostSlot) return;
         const allowed = [1, 1.5, 2, 3, 5];
         const nextMult = allowed.includes(Number(msg.hpMultiplier)) ? Number(msg.hpMultiplier) : 1;
         room.hpMultiplier = nextMult;
@@ -508,7 +803,7 @@ async function startServer(): Promise<void> {
 
       if (msg.type === 'set_stage_theme') {
         // Host only selects the arena map!
-        if (room.status === 'playing' || slot !== 0) return;
+        if (room.status === 'playing' || slot !== room.hostSlot) return;
         const allowed = new Set(['sunset', 'neon', 'pasture', 'karaoke', 'wc', 'traffic']);
         if (allowed.has(msg.stageTheme)) {
           room.stageTheme = msg.stageTheme;
@@ -555,13 +850,17 @@ async function startServer(): Promise<void> {
       }
 
       if (msg.type === 'start_pick_phase') {
-        if (room.status !== 'waiting' || slot !== 0) return;
+        if (room.status !== 'waiting' || slot !== room.hostSlot) return;
         const active = room.players.filter((p): p is ConnectedPlayer => p !== null);
         if (!hasBothTeams(room)) {
           sendMsg(ws, { type: 'room_error', message: 'Mỗi bên (Team Xanh & Team Đỏ) phải có ít nhất 1 người!' });
           return;
         }
         if (!room.customMode && active.length < room.teamSize * 2) return;
+        if (!active.every((p) => p.ready)) {
+          sendMsg(ws, { type: 'room_error', message: 'Bên kia chưa sẵn sàng xác nhận!' });
+          return;
+        }
         for (const p of active) p.ready = false;
         room.status = 'selecting';
         room.pickTimer = 30;
@@ -571,9 +870,14 @@ async function startServer(): Promise<void> {
       }
 
       if (msg.type === 'start_custom_match') {
-        if (room.status !== 'selecting' || !room.customMode || slot !== 0) return;
+        if (room.status !== 'selecting' || !room.customMode || slot !== room.hostSlot) return;
         if (!hasBothTeams(room)) {
           sendMsg(ws, { type: 'room_error', message: 'Mỗi bên (Team Xanh & Team Đỏ) phải có ít nhất 1 người!' });
+          return;
+        }
+        const active = room.players.filter((p): p is ConnectedPlayer => p !== null);
+        if (!active.every((p) => p.ready)) {
+          sendMsg(ws, { type: 'room_error', message: 'Chờ tất cả người chơi khóa tướng trước khi bắt đầu!' });
           return;
         }
         room.pickTimer = Math.min(room.pickTimer, 5);
@@ -672,18 +976,19 @@ async function startServer(): Promise<void> {
     });
 
     ws.on('close', () => {
-      leaveCurrentRoom(ws);
+      handleSocketClosed(ws);
     });
   });
 
-  // Authoritative 60Hz game loop for all active online rooms
-  const TICK_MS = 1000 / 60;
-  setInterval(() => {
-    const now = Date.now();
-    for (const [code, room] of rooms.entries()) {
+  // Authoritative 60Hz simulation with a monotonic accumulator. If a timer fires
+  // late we catch up (up to 4 steps) instead of slowing the whole game down.
+  const tickAllRooms = (dt: number, now: number): void => {
+    sweepDisconnectedPlayers(now);
+    for (const room of Array.from(rooms.values())) {
+      if (!rooms.has(room.code)) continue;
       // Expire idle rooms after 20 minutes
       if (now - room.lastActivity > 20 * 60 * 1000) {
-        rooms.delete(code);
+        disposeRoom(room, 'Phòng đã hết hạn do không hoạt động quá lâu. Hãy tạo phòng mới nhé!');
         continue;
       }
 
@@ -692,7 +997,7 @@ async function startServer(): Promise<void> {
         // Only tick Pick Phase countdown when BOTH teams have at least 1 player!
         if (hasBothTeams(room) && (room.customMode || activeCount >= room.teamSize * 2)) {
           const prevSec = Math.ceil(room.pickTimer);
-          room.pickTimer = Math.max(0, room.pickTimer - 1 / 60);
+          room.pickTimer = Math.max(0, room.pickTimer - dt);
           const nextSec = Math.ceil(room.pickTimer);
           if (room.pickTimer <= 0) {
             startRoomMatch(room);
@@ -705,9 +1010,10 @@ async function startServer(): Promise<void> {
 
       if (room.status !== 'playing' || !room.match) continue;
       if (!room.customMode && room.players.some((p) => !p)) continue;
+      room.lastActivity = now;
       const inputs = room.match.fighters.map((f) => {
         const p = room.players[f.slot];
-        if (!p) return emptyInput();
+        if (!p || !isConnected(p)) return emptyInput();
         const e = p.pendingEdges;
         const merged: InputState = {
           left: p.input.left,
@@ -724,7 +1030,11 @@ async function startServer(): Promise<void> {
         return merged;
       });
 
-      const events = stepMatch(room.match, inputs, 1 / 60);
+      const prevRound = room.match.round;
+      const events = stepMatch(room.match, inputs, dt);
+      if (room.match.round > prevRound) {
+        room.match.fighters = room.match.fighters.filter((f) => room.players[f.slot] !== null);
+      }
       if (events.length > 0) {
         room.pendingEvents.push(...events);
       }
@@ -747,7 +1057,7 @@ async function startServer(): Promise<void> {
         const serialized = JSON.stringify(payload);
         for (const p of room.players) {
           // Drop stale snapshot if a mobile 4G socket is congested (>4KB queued = max 2-4 frames, zero bufferbloat!)
-          if (p && p.ws.readyState === WebSocket.OPEN && p.ws.bufferedAmount <= 4096) {
+          if (p?.ws && p.ws.readyState === WebSocket.OPEN && p.ws.bufferedAmount <= 4096) {
             p.ws.send(serialized);
           }
         }
@@ -759,7 +1069,23 @@ async function startServer(): Promise<void> {
         broadcastRoomUpdate(room);
       }
     }
-  }, TICK_MS);
+  };
+
+  let tickAccumulator = 0;
+  let lastTickAt = performance.now();
+  setInterval(() => {
+    const nowMs = performance.now();
+    tickAccumulator += Math.min(0.25, Math.max(0, (nowMs - lastTickAt) / 1000));
+    lastTickAt = nowMs;
+    let steps = 0;
+    while (tickAccumulator >= TICK_DT && steps < 4) {
+      tickAccumulator -= TICK_DT;
+      steps += 1;
+      tickAllRooms(TICK_DT, Date.now());
+    }
+    // Long synchronous stall: drop excess backlog instead of running a spiral of death.
+    if (tickAccumulator > TICK_DT * 2) tickAccumulator = 0;
+  }, 1000 / TICK_HZ);
 
   const isProd = process.env.NODE_ENV === 'production';
   if (!isProd) {

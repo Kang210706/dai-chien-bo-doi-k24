@@ -6,6 +6,7 @@ function hydrateFighter(raw: Partial<FighterState>): FighterState {
     slot: raw.slot ?? 0,
     team: raw.team,
     fighterId: raw.fighterId ?? 'bo_khang',
+    skinId: raw.skinId ?? 'default',
     x: raw.x ?? 580,
     y: raw.y ?? 560,
     vx: raw.vx ?? 0,
@@ -85,14 +86,82 @@ function hydrateMatchState(raw: Partial<MatchState>): MatchState {
   };
 }
 
+const PROBE_TIMEOUT_MS = 2500;
+
 export class RoomSocketClient {
   private ws: WebSocket | null = null;
   private onMessageCb: (msg: ServerMessage) => void;
   private onCloseCb: () => void;
+  private probeTimer: number | null = null;
+  private listenersAttached = false;
 
   constructor(onMessage: (msg: ServerMessage) => void, onClose: () => void) {
     this.onMessageCb = onMessage;
     this.onCloseCb = onClose;
+  }
+
+  private clearProbeTimer(): void {
+    if (this.probeTimer !== null) {
+      window.clearTimeout(this.probeTimer);
+      this.probeTimer = null;
+    }
+  }
+
+  private triggerHealthProbe = (): void => {
+    const ws = this.ws;
+    if (!ws || ws.readyState !== WebSocket.OPEN) return;
+    if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
+
+    this.clearProbeTimer();
+    try {
+      ws.send(JSON.stringify({ type: 'client_ping', ts: performance.now() } satisfies ClientMessage));
+    } catch {
+      this.forceCloseStale(ws);
+      return;
+    }
+
+    this.probeTimer = window.setTimeout(() => {
+      this.probeTimer = null;
+      if (this.ws === ws) {
+        this.forceCloseStale(ws);
+      }
+    }, PROBE_TIMEOUT_MS);
+  };
+
+  private onVisibilityChange = (): void => {
+    if (document.visibilityState === 'visible') {
+      this.triggerHealthProbe();
+    }
+  };
+
+  private onBrowserOnline = (): void => {
+    this.triggerHealthProbe();
+  };
+
+  private attachLifecycleListeners(): void {
+    if (this.listenersAttached || typeof window === 'undefined') return;
+    this.listenersAttached = true;
+    document.addEventListener('visibilitychange', this.onVisibilityChange);
+    window.addEventListener('online', this.onBrowserOnline);
+  }
+
+  private detachLifecycleListeners(): void {
+    if (!this.listenersAttached || typeof window === 'undefined') return;
+    this.listenersAttached = false;
+    document.removeEventListener('visibilitychange', this.onVisibilityChange);
+    window.removeEventListener('online', this.onBrowserOnline);
+  }
+
+  private forceCloseStale(ws: WebSocket): void {
+    if (this.ws !== ws) return;
+    this.clearProbeTimer();
+    this.ws = null;
+    try {
+      ws.close(4002, 'stale_half_open');
+    } catch {
+      // ignore close errors
+    }
+    this.onCloseCb();
   }
 
   connect(): Promise<void> {
@@ -100,6 +169,7 @@ export class RoomSocketClient {
       return Promise.resolve();
     }
     this.close();
+    this.attachLifecycleListeners();
 
     return new Promise((resolve, reject) => {
       const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
@@ -143,6 +213,7 @@ export class RoomSocketClient {
       };
 
       ws.onmessage = (event) => {
+        this.clearProbeTimer();
         try {
           const parsed = JSON.parse(String(event.data)) as ServerMessage;
           if (parsed.type === 'match_state' && parsed.state) {
@@ -155,6 +226,7 @@ export class RoomSocketClient {
       };
 
       ws.onclose = () => {
+        this.clearProbeTimer();
         if (this.ws === ws) {
           this.ws = null;
           this.onCloseCb();
@@ -174,6 +246,8 @@ export class RoomSocketClient {
   }
 
   close(): void {
+    this.clearProbeTimer();
+    this.detachLifecycleListeners();
     if (this.ws) {
       const target = this.ws;
       this.ws = null;

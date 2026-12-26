@@ -1,8 +1,18 @@
-import { ArrowLeft, CheckCircle2, Lock, Play, Shuffle } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, Lock, Play, Shuffle, Sparkles } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
+import { soundEngine } from '../game/audio.ts';
 import { ARENA_WIDTH, GROUND_Y, getStagePlatforms } from '../game/engine.ts';
 import { FIGHTER_ROSTER, getFighterSpec } from '../game/roster.ts';
-import type { AiDifficulty, FighterId, GameMode, RoomSnapshot, StageTheme } from '../game/types.ts';
+import { getFighterSkins, getSkinDef } from '../game/skins.ts';
+import type {
+  AiDifficulty,
+  FighterId,
+  GameMode,
+  MatchEventType,
+  RoomSnapshot,
+  SkinId,
+  StageTheme,
+} from '../game/types.ts';
 import { FighterPortraitCanvas } from './FighterPortraitCanvas.tsx';
 
 const ROLE_LABELS: Record<FighterId, string> = {
@@ -16,6 +26,19 @@ const ROLE_LABELS: Record<FighterId, string> = {
   than_lan: 'Bom Nổ · Đặt Mìn',
   o_chan: 'Triệu Hồi · Truy Đuổi',
   lay: 'Phản Đòn · Bất Tử',
+};
+
+const FIGHTER_PREVIEW_SOUND: Record<FighterId, MatchEventType> = {
+  chi_nho: 'skill_scissor',
+  thu_nginh: 'skill_fart',
+  chanh_tho: 'skill_sprint',
+  bo_khang: 'skill_cow',
+  james_jesp: 'skill_lie',
+  bu_ngao: 'skill_tire',
+  dat_mit: 'skill_grandpa',
+  than_lan: 'skill_bomb',
+  o_chan: 'skill_fangirl',
+  lay: 'skill_aerobics',
 };
 
 const MAPS: { id: StageTheme; label: string; swatch: string; bar: string }[] = [
@@ -33,9 +56,12 @@ interface RosterSelectScreenProps {
   p2Id: FighterId;
   p3Id?: FighterId;
   p4Id?: FighterId;
+  p1Skin: SkinId;
+  p2Skin: SkinId;
   activePickSlot: number;
   onChangePickSlot: (slot: number) => void;
   onSelectFighter: (id: FighterId) => void;
+  onSelectSkin: (skinId: SkinId) => void;
   onRandomize: () => void;
   onStartMatch: () => void;
   onBack: () => void;
@@ -56,9 +82,12 @@ export function RosterSelectScreen({
   mode,
   p1Id,
   p2Id,
+  p1Skin,
+  p2Skin,
   activePickSlot,
   onChangePickSlot,
   onSelectFighter,
+  onSelectSkin,
   onRandomize,
   onStartMatch,
   onBack,
@@ -76,7 +105,11 @@ export function RosterSelectScreen({
 }: RosterSelectScreenProps) {
   const isOnline = mode === 'online' && onlineRoom !== null;
   const isCustomOnline = isOnline && Boolean(onlineRoom.customMode);
-  const canEditMap = !isOnline || onlineSlot === 0;
+  const hostSlot = onlineRoom?.hostSlot ?? 0;
+  const isHost = isOnline && onlineSlot === hostSlot;
+  const canEditMap = !isOnline || isHost;
+  const isAiLockedMode = mode === 'ai';
+  const effectivePickSlot = isAiLockedMode ? 0 : activePickSlot;
 
   const [p1Locked, setP1Locked] = useState(false);
   const [p2Locked, setP2Locked] = useState(false);
@@ -91,7 +124,7 @@ export function RosterSelectScreen({
   const startRef = useRef(onStartMatch);
   startRef.current = onStartMatch;
 
-  // Countdown ONLY runs in Online Pick Phase (after players confirm in the Team Selection Lobby)!
+  // Countdown ONLY runs in Online Pick Phase (NEVER in AI mode per Standing Rule R2!)
   const displayTimer = isOnline ? (onlineRoom.pickTimer ?? 30) : null;
   const isFinalCountdown = displayTimer !== null && displayTimer <= 5;
 
@@ -99,16 +132,24 @@ export function RosterSelectScreen({
   const myTeamLive = myPlayer?.team ?? ((onlineSlot ?? 0) % 2 === 0 ? 0 : 1);
   const myLocked = isOnline
     ? Boolean(myPlayer?.ready)
-    : activePickSlot === 1
+    : effectivePickSlot === 1
       ? p2Locked
       : p1Locked;
 
   const focusedId: FighterId = isOnline
     ? (myPlayer?.fighterId ?? (myTeamLive === 0 ? p1Id : p2Id))
-    : activePickSlot === 1
+    : effectivePickSlot === 1
       ? p2Id
       : p1Id;
+  const focusedSkinId: SkinId = isOnline
+    ? (myPlayer?.skinId ?? 'default')
+    : effectivePickSlot === 1
+      ? p2Skin
+      : p1Skin;
+
   const spec = getFighterSpec(focusedId);
+  const fighterSkins = getFighterSkins(focusedId);
+  const activeSkin = getSkinDef(focusedId, focusedSkinId);
 
   const handleLockToggle = () => {
     if (isOnline) {
@@ -116,12 +157,11 @@ export function RosterSelectScreen({
       return;
     }
     if (mode === 'ai') {
-      // AI mode: lock in and jump straight into battle with pose entrance!
       startRef.current();
       return;
     }
     if (mode === 'local') {
-      if (activePickSlot === 0) {
+      if (effectivePickSlot === 0) {
         const next = !p1Locked;
         setP1Locked(next);
         if (next && p2Locked) startRef.current();
@@ -137,9 +177,31 @@ export function RosterSelectScreen({
     startRef.current();
   };
 
-  // Build 5-slot columns matching the LoL Draft screen
-  const blueEntries: { key: string; name: string; sub: string; fighterId: FighterId | null; locked: boolean; isMe: boolean }[] = [];
-  const redEntries: { key: string; name: string; sub: string; fighterId: FighterId | null; locked: boolean; isMe: boolean }[] = [];
+  const handlePickSkin = (skinId: SkinId) => {
+    soundEngine.unlock();
+    soundEngine.playSoundType(FIGHTER_PREVIEW_SOUND[focusedId], focusedId, skinId);
+    onSelectSkin(skinId);
+  };
+
+  // Team columns
+  const blueEntries: {
+    key: string;
+    name: string;
+    sub: string;
+    fighterId: FighterId | null;
+    skinId: SkinId;
+    locked: boolean;
+    isMe: boolean;
+  }[] = [];
+  const redEntries: {
+    key: string;
+    name: string;
+    sub: string;
+    fighterId: FighterId | null;
+    skinId: SkinId;
+    locked: boolean;
+    isMe: boolean;
+  }[] = [];
 
   if (isOnline) {
     const bPlayers = onlineRoom.players.filter((p) => p && (p.team ?? 0) === 0);
@@ -147,20 +209,24 @@ export function RosterSelectScreen({
     const maxSlots = isCustomOnline ? 5 : 1;
     for (let i = 0; i < maxSlots; i++) {
       const bp = bPlayers[i] ?? null;
+      const bSkin = bp ? getSkinDef(bp.fighterId, bp.skinId) : null;
       blueEntries.push({
         key: `b-${i}`,
         name: bp ? bp.name : 'Trống',
-        sub: bp ? (bp.slot === 0 ? 'Chủ phòng' : `P${bp.slot + 1}`) : 'Chờ người vào...',
+        sub: bp ? (bp.slot === hostSlot ? `Chủ phòng · ${bSkin?.name ?? ''}` : bSkin?.name ?? `P${bp.slot + 1}`) : 'Chờ người vào...',
         fighterId: bp ? bp.fighterId : null,
+        skinId: bp?.skinId ?? 'default',
         locked: Boolean(bp?.ready),
         isMe: bp !== null && bp.slot === onlineSlot,
       });
       const rp = rPlayers[i] ?? null;
+      const rSkin = rp ? getSkinDef(rp.fighterId, rp.skinId) : null;
       redEntries.push({
         key: `r-${i}`,
         name: rp ? rp.name : 'Trống',
-        sub: rp ? (rp.slot === 0 ? 'Chủ phòng' : `P${rp.slot + 1}`) : 'Chờ người vào...',
+        sub: rp ? (rp.slot === hostSlot ? `Chủ phòng · ${rSkin?.name ?? ''}` : rSkin?.name ?? `P${rp.slot + 1}`) : 'Chờ người vào...',
         fighterId: rp ? rp.fighterId : null,
+        skinId: rp?.skinId ?? 'default',
         locked: Boolean(rp?.ready),
         isMe: rp !== null && rp.slot === onlineSlot,
       });
@@ -169,34 +235,42 @@ export function RosterSelectScreen({
     blueEntries.push({
       key: 'b-0',
       name: 'P1 (Bạn)',
-      sub: getFighterSpec(p1Id).name,
+      sub: `${getFighterSpec(p1Id).name} · ${getSkinDef(p1Id, p1Skin).name}`,
       fighterId: p1Id,
+      skinId: p1Skin,
       locked: mode === 'ai' ? false : p1Locked,
-      isMe: activePickSlot === 0,
+      isMe: effectivePickSlot === 0,
     });
     redEntries.push({
       key: 'r-0',
-      name: mode === 'ai' ? 'Máy (AI)' : 'Người chơi 2',
-      sub: getFighterSpec(p2Id).name,
+      name: mode === 'ai' ? 'Máy (AI · Khóa)' : 'Người chơi 2',
+      sub: `${getFighterSpec(p2Id).name} · ${getSkinDef(p2Id, p2Skin).name}`,
       fighterId: p2Id,
-      locked: mode === 'ai' ? false : p2Locked,
-      isMe: (mode === 'local' || mode === 'ai') && activePickSlot === 1,
+      skinId: p2Skin,
+      locked: mode === 'ai' ? true : p2Locked,
+      isMe: mode === 'local' && effectivePickSlot === 1,
     });
   }
 
-  const totalOnline = isOnline ? onlineRoom.players.filter(Boolean).length : 2;
+  const onlineActive = isOnline ? onlineRoom.players.filter((p): p is NonNullable<typeof p> => p !== null) : [];
+  const totalOnline = onlineActive.length;
   const bothOnlineTeamsFilled =
     !isOnline ||
-    (onlineRoom.players.some((p) => p && (p.team ?? 0) === 0) &&
-      onlineRoom.players.some((p) => p && (p.team ?? 0) === 1));
-  const lockedOnline = isOnline ? onlineRoom.players.filter((p) => p?.ready).length : Number(p1Locked) + Number(mode === 'ai' || p2Locked);
+    (onlineActive.some((p) => (p.team ?? 0) === 0) &&
+      onlineActive.some((p) => (p.team ?? 0) === 1));
+  const allOnlineReady =
+    !isOnline || (bothOnlineTeamsFilled && onlineActive.every((p) => p.ready));
+  const lockedOnline = isOnline
+    ? onlineActive.filter((p) => p.ready).length
+    : Number(p1Locked) + Number(mode === 'ai' || p2Locked);
+
   const statusSubtitle = isFinalCountdown
-    ? 'Khóa tướng hoàn tất! Chuẩn bị chuyển cảnh vào đấu...'
+    ? 'Khóa tướng hoàn tất! Chuẩn bị xuất trận...'
     : isOnline
       ? `Phòng ${onlineRoom.code} · Đã khóa ${lockedOnline}/${totalOnline}${!canEditMap ? ' · Chủ phòng chọn map' : ''}`
       : mode === 'local'
-        ? activePickSlot === 0 ? 'P1 đang chọn tướng...' : 'P2 đang chọn tướng...'
-        : activePickSlot === 1 ? 'Đang chọn tướng cho Máy (AI) — bấm Team Xanh để đổi lại!' : 'Đang chọn tướng cho P1 — bấm Máy (AI) để đổi tướng AI!';
+        ? effectivePickSlot === 0 ? 'P1 đang chọn tướng & skin...' : 'P2 đang chọn tướng & skin...'
+        : 'Chọn tướng & bộ skin cho bạn (Đối thủ AI tự chọn ngẫu nhiên)';
 
   return (
     <div
@@ -205,8 +279,8 @@ export function RosterSelectScreen({
         background: 'radial-gradient(circle at 50% 34%, #0d3340 0%, #061820 55%, #030c12 100%)',
       }}
     >
-      {/* Top Hextech Pick Phase Banner + Giant Countdown Numeral */}
-      <header className="shrink-0 border-b border-[#C8AA6E]/35 bg-[#041016]/90 px-3 sm:px-6 pt-[max(0.5rem,env(safe-area-inset-top))] pb-2">
+      {/* Top Banner */}
+      <header className="shrink-0 border-b border-[#C8AA6E]/35 bg-[#041016]/92 px-3 sm:px-6 pt-[max(0.5rem,env(safe-area-inset-top))] pb-2">
         <div className="w-full max-w-6xl mx-auto flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
             <button
@@ -224,7 +298,7 @@ export function RosterSelectScreen({
 
           <div className="text-center min-w-0 flex-1">
             <div className={`font-display text-lg sm:text-2xl font-extrabold uppercase tracking-wider leading-none ${isFinalCountdown ? 'text-amber-300' : 'text-[#F0E6D2]'}`}>
-              {isFinalCountdown ? 'SẴN SÀNG XUẤT TRẬN!' : 'CHỌN TƯỚNG & MAP ĐẤU'}
+              {isFinalCountdown ? 'SẴN SÀNG XUẤT TRẬN!' : 'CHỌN TƯỚNG, SKIN & MAP ĐẤU'}
             </div>
             <div className="text-[10px] sm:text-xs text-[#79C7C2] truncate mt-0.5">{statusSubtitle}</div>
           </div>
@@ -243,21 +317,24 @@ export function RosterSelectScreen({
             {!isOnline && (
               <button
                 type="button"
+                data-testid="randomize-btn"
                 onClick={onRandomize}
                 aria-label="Chọn ngẫu nhiên"
-                className="h-9 w-9 rounded-lg bg-[#0D222C] hover:bg-[#153544] border border-[#C8AA6E]/40 text-amber-300 flex items-center justify-center cursor-pointer"
+                title="Chọn ngẫu nhiên tướng & skin"
+                className="h-9 px-2.5 rounded-lg bg-[#0D222C] hover:bg-[#153544] border border-[#C8AA6E]/45 text-amber-300 flex items-center gap-1 text-xs font-bold cursor-pointer"
               >
                 <Shuffle className="w-4 h-4" />
+                <span className="hidden md:inline">Ngẫu nhiên</span>
               </button>
             )}
           </div>
         </div>
       </header>
 
-      {/* Main LoL-Style 3-Column Draft Area */}
-      <div className="flex-1 overflow-y-auto overscroll-contain">
-        <div className="w-full max-w-6xl mx-auto px-3 sm:px-5 pt-3 pb-28 lg:pb-5 grid grid-cols-1 lg:grid-cols-[232px_minmax(0,1fr)_248px] gap-3 sm:gap-4 items-start">
-          {/* LEFT COLUMN: Team Xanh (up to 5 slots!) */}
+      {/* Main 3-Column Draft Area */}
+      <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain">
+        <div className="w-full max-w-6xl mx-auto px-3 sm:px-5 pt-3 pb-4 lg:pb-5 grid grid-cols-1 lg:grid-cols-[232px_minmax(0,1fr)_248px] gap-3 sm:gap-4 items-start">
+          {/* LEFT COLUMN: Team Xanh */}
           <aside className="order-2 lg:order-1 space-y-1.5">
             <div className="flex items-center justify-between px-1">
               <span className="text-[11px] font-extrabold uppercase tracking-wider text-sky-300">
@@ -276,12 +353,12 @@ export function RosterSelectScreen({
                   {myTeamLive === 0 ? 'Đang ở đây' : 'Vào Xanh'}
                 </button>
               )}
-              {(mode === 'local' || mode === 'ai') && (
+              {mode === 'local' && (
                 <button
                   type="button"
                   onClick={() => onChangePickSlot(0)}
                   className={`px-2 py-0.5 rounded text-[10px] font-extrabold border cursor-pointer ${
-                    activePickSlot === 0 ? 'bg-sky-600 border-sky-200 text-white' : 'bg-[#091A22] border-slate-700 text-slate-300'
+                    effectivePickSlot === 0 ? 'bg-sky-600 border-sky-200 text-white' : 'bg-[#091A22] border-slate-700 text-slate-300'
                   }`}
                 >
                   Chọn P1
@@ -292,12 +369,12 @@ export function RosterSelectScreen({
               {blueEntries.map((entry) => (
                 <div
                   key={entry.key}
-                  onClick={!isOnline ? () => onChangePickSlot(0) : undefined}
-                  role={!isOnline ? 'button' : undefined}
-                  tabIndex={!isOnline ? 0 : undefined}
-                  onKeyDown={!isOnline ? (e) => { if (e.key === 'Enter' || e.key === ' ') onChangePickSlot(0); } : undefined}
+                  onClick={mode === 'local' ? () => onChangePickSlot(0) : undefined}
+                  role={mode === 'local' ? 'button' : undefined}
+                  tabIndex={mode === 'local' ? 0 : undefined}
+                  onKeyDown={mode === 'local' ? (e) => { if (e.key === 'Enter' || e.key === ' ') onChangePickSlot(0); } : undefined}
                   className={`flex items-center gap-2 p-1.5 rounded-xl border ${
-                    !isOnline ? 'cursor-pointer hover:border-[#C8AA6E]/80' : ''
+                    mode === 'local' ? 'cursor-pointer hover:border-[#C8AA6E]/80' : ''
                   } ${
                     entry.isMe
                       ? 'bg-sky-900/55 border-[#C8AA6E]'
@@ -306,7 +383,7 @@ export function RosterSelectScreen({
                 >
                   <div className="relative w-11 h-11 rounded-full overflow-hidden border-2 border-sky-400/80 bg-[#041016] shrink-0">
                     {entry.fighterId ? (
-                      <FighterPortraitCanvas fighterId={entry.fighterId} width={64} height={64} />
+                      <FighterPortraitCanvas fighterId={entry.fighterId} skinId={entry.skinId} width={64} height={64} />
                     ) : (
                       <div className="w-full h-full flex items-center justify-center text-[10px] text-slate-500 font-bold">?</div>
                     )}
@@ -327,28 +404,42 @@ export function RosterSelectScreen({
             </div>
           </aside>
 
-          {/* CENTER: Iconic Gold-Rimmed Circular Hero Spotlight + Lock In + 10-Fighter Grid */}
-          <section className="order-1 lg:order-2 flex flex-col items-center gap-3">
-            {/* Hero Name above ring */}
+          {/* CENTER: Spotlight + 5-Skin Picker + 4-Skill Badges + Lock In + 10-Fighter Grid */}
+          <section className="order-1 lg:order-2 flex flex-col items-center gap-2.5">
+            {/* Hero Name + Active Skin Badge */}
             <div className="text-center">
               <div className="font-display text-3xl sm:text-4xl font-extrabold italic uppercase tracking-wide text-[#F0E6D2] leading-none">
                 {spec.name}
               </div>
-              <span
-                className="inline-block mt-1 px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider text-[#071117]"
-                style={{ backgroundColor: spec.accentColor }}
-              >
-                {ROLE_LABELS[spec.id]}
-              </span>
+              <div className="mt-1 flex items-center justify-center flex-wrap gap-1.5">
+                <span
+                  className="inline-block px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider text-[#071117]"
+                  style={{ backgroundColor: spec.accentColor }}
+                >
+                  {ROLE_LABELS[spec.id]}
+                </span>
+                <span
+                  className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-extrabold border border-[#C8AA6E]/60 bg-[#081A22] text-amber-200"
+                >
+                  <Sparkles className="w-3 h-3 text-amber-300" />
+                  <span>{activeSkin.name}</span>
+                </span>
+              </div>
             </div>
 
-            {/* Giant Circular Gold-Rimmed Spotlight Ring (ONLY animated canvas on the screen!) */}
-            <div className="relative p-1.5 rounded-full border-[3px] border-[#C8AA6E] bg-[#041016]">
+            {/* Circular Gold-Rimmed Animated Spotlight */}
+            <div className="relative p-1.5 rounded-full border-[3px] border-[#C8AA6E] bg-[#041016] shadow-xl">
               <div
-                className="w-36 h-36 sm:w-44 sm:h-44 rounded-full overflow-hidden border-2 bg-[#071A24]"
-                style={{ borderColor: spec.accentColor }}
+                className="w-32 h-32 sm:w-40 sm:h-40 rounded-full overflow-hidden border-2 bg-[#071A24]"
+                style={{ borderColor: activeSkin.accentColor }}
               >
-                <FighterPortraitCanvas fighterId={spec.id} width={160} height={160} animated />
+                <FighterPortraitCanvas
+                  fighterId={spec.id}
+                  skinId={activeSkin.id}
+                  width={160}
+                  height={160}
+                  animated
+                />
               </div>
               {myLocked && (
                 <div className="absolute -bottom-2 left-1/2 -translate-x-1/2 px-2.5 py-0.5 rounded-full bg-emerald-500 border border-emerald-200 text-[#052e16] text-[10px] font-extrabold uppercase whitespace-nowrap flex items-center gap-1">
@@ -357,8 +448,56 @@ export function RosterSelectScreen({
               )}
             </div>
 
-            {/* Compact 4-Skill Badges (no verbose prose / no height or gender) */}
-            <div className="grid grid-cols-4 gap-1.5 w-full max-w-md">
+            {/* 5-Skin Swatch & Pill Selector */}
+            <div
+              data-testid="skin-picker"
+              className="w-full max-w-lg rounded-xl bg-[#041016]/85 border border-[#C8AA6E]/35 p-2 space-y-1.5"
+            >
+              <div className="flex items-center justify-between gap-2 px-1">
+                <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#C8AA6E]">
+                  Trang Phục (5 Skin · Cân Bằng 100%)
+                </span>
+                <span className="text-[10px] text-slate-300 truncate italic">
+                  {activeSkin.tagline}
+                </span>
+              </div>
+              <div className="grid grid-cols-5 gap-1.5">
+                {fighterSkins.map((sk) => {
+                  const isSelected = sk.id === activeSkin.id;
+                  return (
+                    <button
+                      key={sk.id}
+                      type="button"
+                      data-testid={`skin-btn-${sk.id}`}
+                      onClick={() => handlePickSkin(sk.id)}
+                      title={`${sk.name} — ${sk.tagline}`}
+                      className={`px-1.5 py-1.5 rounded-lg border flex flex-col items-center gap-1 transition-all cursor-pointer active:scale-95 ${
+                        isSelected
+                          ? 'bg-[#C8AA6E]/22 border-[#FDE047] text-amber-100 shadow-md'
+                          : 'bg-[#081A22] border-slate-700/80 text-slate-300 hover:border-[#3E9E98]'
+                      }`}
+                    >
+                      <span className="flex items-center gap-0.5">
+                        <span
+                          className="w-3.5 h-3.5 rounded-full border border-white/60"
+                          style={{ backgroundColor: sk.primaryColor }}
+                        />
+                        <span
+                          className="w-3.5 h-3.5 rounded-full border border-white/60 -ml-1"
+                          style={{ backgroundColor: sk.accentColor }}
+                        />
+                      </span>
+                      <span className="text-[9.5px] font-bold truncate max-w-full leading-tight">
+                        {sk.id === 'default' ? 'Mặc định' : sk.name}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Compact 4-Skill Badges (NO height, gender, arena prose, or uniform notes!) */}
+            <div className="grid grid-cols-4 gap-1.5 w-full max-w-lg">
               {[
                 { key: 'J', label: spec.normalAttackName, cls: 'border-slate-600 text-slate-200' },
                 { key: 'K', label: spec.skill1.shortName, cls: 'border-amber-500/60 text-amber-200' },
@@ -372,27 +511,30 @@ export function RosterSelectScreen({
               ))}
             </div>
 
-            {/* Desktop Lock-In / Host Force-Start Buttons */}
+            {/* Desktop Lock-In / Host Start */}
             <div className="hidden lg:flex items-center gap-2 w-full max-w-sm">
               <button
                 type="button"
                 data-start="true"
                 onClick={handleLockToggle}
-                className={`flex-1 min-h-[46px] px-5 py-2.5 rounded-xl font-extrabold text-base uppercase tracking-wide flex items-center justify-center gap-2 cursor-pointer border-2 ${
+                className={`flex-1 min-h-[44px] px-5 py-2 rounded-xl font-extrabold text-base uppercase tracking-wide flex items-center justify-center gap-2 cursor-pointer border-2 ${
                   myLocked
                     ? 'bg-emerald-600 border-emerald-300 text-white'
                     : 'bg-[#C8AA6E] hover:bg-[#D8BD85] border-[#F0E6D2] text-[#071117]'
                 }`}
               >
                 {myLocked ? <CheckCircle2 className="w-5 h-5" /> : <Lock className="w-5 h-5" />}
-                <span>{myLocked ? 'Đã Khóa Tướng' : 'Khóa Tướng!'}</span>
+                <span>
+                  {myLocked ? 'Đã Khóa Tướng' : mode === 'ai' ? 'Vào Trận Ngay!' : 'Khóa Tướng!'}
+                </span>
               </button>
-              {isCustomOnline && onlineSlot === 0 && onStartCustomMatch && (
+              {isCustomOnline && isHost && onStartCustomMatch && (
                 <button
                   type="button"
-                  disabled={!bothOnlineTeamsFilled}
+                  disabled={!allOnlineReady}
                   onClick={onStartCustomMatch}
-                  className="min-h-[46px] px-4 rounded-xl bg-fuchsia-600 hover:bg-fuchsia-500 disabled:opacity-40 disabled:cursor-not-allowed border-2 border-fuchsia-300 text-white font-extrabold text-sm flex items-center gap-1.5 cursor-pointer shrink-0"
+                  title={!allOnlineReady ? 'Chờ cả 2 bên khóa tướng' : 'Bắt đầu trận'}
+                  className="min-h-[44px] px-4 rounded-xl bg-fuchsia-600 hover:bg-fuchsia-500 disabled:opacity-40 disabled:cursor-not-allowed border-2 border-fuchsia-300 text-white font-extrabold text-sm flex items-center gap-1.5 cursor-pointer shrink-0"
                 >
                   <Play className="w-4 h-4 fill-current" />
                   <span>Chơi Luôn</span>
@@ -400,24 +542,26 @@ export function RosterSelectScreen({
               )}
             </div>
 
-            {/* Clean 10-Champion Pick Grid (static dpr=1 portraits!) */}
-            <div className="w-full max-w-lg rounded-xl bg-[#041016]/80 border border-[#C8AA6E]/30 p-2">
+            {/* 10-Champion Pick Grid */}
+            <div className="w-full max-w-lg rounded-xl bg-[#041016]/85 border border-[#C8AA6E]/30 p-2">
               <div className="grid grid-cols-5 gap-1.5">
                 {FIGHTER_ROSTER.map((f) => {
                   const selected = focusedId === f.id;
+                  const cardSkin = selected ? activeSkin.id : 'default';
                   return (
                     <button
                       key={f.id}
                       type="button"
+                      data-testid={`fighter-card-${f.id}`}
                       onClick={() => onSelectFighter(f.id)}
-                      className={`group p-1 rounded-lg border flex flex-col items-center gap-0.5 cursor-pointer ${
+                      className={`group p-1 rounded-lg border flex flex-col items-center gap-0.5 cursor-pointer transition-colors ${
                         selected
                           ? 'bg-[#C8AA6E]/20 border-[#C8AA6E]'
                           : 'bg-[#081A22] border-slate-700/80 hover:border-[#3E9E98]'
                       }`}
                     >
-                      <div className="w-11 h-11 sm:w-12 sm:h-12 rounded-full overflow-hidden border border-slate-600 bg-[#041016]">
-                        <FighterPortraitCanvas fighterId={f.id} width={64} height={64} />
+                      <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-full overflow-hidden border border-slate-600 bg-[#041016]">
+                        <FighterPortraitCanvas fighterId={f.id} skinId={cardSkin} width={64} height={64} />
                       </div>
                       <span className="text-[9.5px] sm:text-[10.5px] font-bold text-slate-200 truncate max-w-full leading-tight">
                         {f.name}
@@ -429,7 +573,7 @@ export function RosterSelectScreen({
             </div>
           </section>
 
-          {/* RIGHT COLUMN: Team Đỏ (up to 5 slots!) + Minimap Map Picker (Host Only!) */}
+          {/* RIGHT COLUMN: Team Đỏ (Strictly LOCKED in AI Mode per R2!) + Minimap Picker */}
           <aside className="order-3 space-y-3">
             <div className="space-y-1.5">
               <div className="flex items-center justify-between px-1">
@@ -445,31 +589,39 @@ export function RosterSelectScreen({
                   >
                     {myTeamLive === 1 ? 'Đang ở đây' : 'Vào Đỏ'}
                   </button>
-                ) : mode === 'local' || mode === 'ai' ? (
+                ) : mode === 'local' ? (
                   <button
                     type="button"
                     onClick={() => onChangePickSlot(1)}
                     className={`px-2 py-0.5 rounded text-[10px] font-extrabold border cursor-pointer ${
-                      activePickSlot === 1 ? 'bg-rose-600 border-rose-200 text-white' : 'bg-[#091A22] border-slate-700 text-slate-300'
+                      effectivePickSlot === 1 ? 'bg-rose-600 border-rose-200 text-white' : 'bg-[#091A22] border-slate-700 text-slate-300'
                     }`}
                   >
-                    {mode === 'ai' ? 'Chọn AI' : 'Chọn P2'}
+                    Chọn P2
                   </button>
-                ) : <span />}
+                ) : mode === 'ai' ? (
+                  <span className="px-2 py-0.5 rounded text-[10px] font-extrabold bg-[#091A22] border border-rose-500/35 text-rose-300/90 flex items-center gap-1">
+                    <Lock className="w-2.5 h-2.5" /> Khóa AI
+                  </span>
+                ) : (
+                  <span />
+                )}
                 <span className="text-[11px] font-extrabold uppercase tracking-wider text-rose-300">
                   Team Đỏ ({redEntries.filter((e) => e.fighterId).length}/{isCustomOnline ? 5 : 1})
                 </span>
               </div>
+
               <div className="grid grid-cols-2 lg:grid-cols-1 gap-1.5">
                 {redEntries.map((entry) => (
                   <div
                     key={entry.key}
-                    onClick={!isOnline ? () => onChangePickSlot(1) : undefined}
-                    role={!isOnline ? 'button' : undefined}
-                    tabIndex={!isOnline ? 0 : undefined}
-                    onKeyDown={!isOnline ? (e) => { if (e.key === 'Enter' || e.key === ' ') onChangePickSlot(1); } : undefined}
+                    data-testid={mode === 'ai' ? 'ai-slot-locked' : undefined}
+                    onClick={mode === 'local' ? () => onChangePickSlot(1) : undefined}
+                    role={mode === 'local' ? 'button' : undefined}
+                    tabIndex={mode === 'local' ? 0 : undefined}
+                    onKeyDown={mode === 'local' ? (e) => { if (e.key === 'Enter' || e.key === ' ') onChangePickSlot(1); } : undefined}
                     className={`flex items-center flex-row-reverse text-right gap-2 p-1.5 rounded-xl border ${
-                      !isOnline ? 'cursor-pointer hover:border-[#C8AA6E]/80' : ''
+                      mode === 'local' ? 'cursor-pointer hover:border-[#C8AA6E]/80' : 'cursor-default'
                     } ${
                       entry.isMe
                         ? 'bg-rose-900/55 border-[#C8AA6E]'
@@ -478,7 +630,7 @@ export function RosterSelectScreen({
                   >
                     <div className="relative w-11 h-11 rounded-full overflow-hidden border-2 border-rose-400/80 bg-[#041016] shrink-0 scale-x-[-1]">
                       {entry.fighterId ? (
-                        <FighterPortraitCanvas fighterId={entry.fighterId} width={64} height={64} />
+                        <FighterPortraitCanvas fighterId={entry.fighterId} skinId={entry.skinId} width={64} height={64} />
                       ) : (
                         <div className="w-full h-full flex items-center justify-center text-[10px] text-slate-500 font-bold scale-x-[-1]">?</div>
                       )}
@@ -499,7 +651,7 @@ export function RosterSelectScreen({
               </div>
             </div>
 
-            {/* LoL-Style Minimap Map Picker (Host Only in Online!) */}
+            {/* 6-Map Minimap Picker */}
             <div className="rounded-xl bg-[#041016]/90 border border-[#C8AA6E]/35 p-2.5 space-y-2">
               <div className="flex items-center justify-between">
                 <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#C8AA6E]">
@@ -549,7 +701,7 @@ export function RosterSelectScreen({
                 })}
               </div>
 
-              {/* Compact HP tankiness & AI Difficulty */}
+              {/* HP Multiplier & AI Difficulty */}
               <div className="pt-1 border-t border-slate-700/70 space-y-1.5">
                 <div className="grid grid-cols-5 gap-1">
                   {[1, 1.5, 2, 3, 5].map((v) => (
@@ -596,8 +748,8 @@ export function RosterSelectScreen({
         </div>
       </div>
 
-      {/* Sticky Mobile Bottom Lock-In Bar */}
-      <div className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-[#041016]/98 border-t border-[#C8AA6E]/40 px-3.5 pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+      {/* In-Flow Mobile Bottom Lock-In Bar (never overlaps scrollable skin/fighter controls) */}
+      <div className="lg:hidden shrink-0 bg-[#041016]/98 border-t border-[#C8AA6E]/40 px-3.5 pt-2 pb-[max(0.65rem,env(safe-area-inset-bottom))]">
         <div className="flex gap-2">
           <button
             type="button"
@@ -613,13 +765,13 @@ export function RosterSelectScreen({
             <span>
               {myLocked
                 ? displayTimer !== null ? `Đã khóa (${displayTimer}s)` : 'Đã khóa'
-                : displayTimer !== null ? `Khóa Tướng (${displayTimer}s)` : mode === 'ai' ? 'Khóa & Vào Trận!' : 'Khóa Tướng!'}
+                : displayTimer !== null ? `Khóa Tướng (${displayTimer}s)` : mode === 'ai' ? 'Vào Trận Ngay!' : 'Khóa Tướng!'}
             </span>
           </button>
-          {isCustomOnline && onlineSlot === 0 && onStartCustomMatch && (
+          {isCustomOnline && isHost && onStartCustomMatch && (
             <button
               type="button"
-              disabled={!bothOnlineTeamsFilled}
+              disabled={!allOnlineReady}
               onClick={onStartCustomMatch}
               className="min-h-[46px] px-4 rounded-xl bg-fuchsia-600 disabled:opacity-40 disabled:cursor-not-allowed border-2 border-fuchsia-300 text-white font-extrabold text-xs flex items-center gap-1 cursor-pointer shrink-0"
             >

@@ -29,7 +29,7 @@ export function computeBotInput(
   const isHard = difficulty === 'hard';
   const reactionMult = isEasy ? 0.35 : isHard ? 1.55 : 1.0;
 
-  const self = state.fighters[botSlot];
+  const self = state.fighters.find((f) => f.slot === botSlot) ?? state.fighters[botSlot];
   if (!self || self.action === 'ko') return input;
   const myTeam = self.team ?? (botSlot % 2 === 0 ? 0 : 1);
   const enemies = state.fighters.filter(

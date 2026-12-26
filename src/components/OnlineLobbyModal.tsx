@@ -11,6 +11,7 @@ import {
   Users,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { getSkinDef } from '../game/skins.ts';
 import type { RoomSnapshot } from '../game/types.ts';
 import { normalizeRoomCode } from '../shared/roomLogic.ts';
 import { FighterPortraitCanvas } from './FighterPortraitCanvas.tsx';
@@ -82,7 +83,6 @@ export function OnlineLobbyModal({
     initialCode.length >= 4 ? 'checking' : null
   );
 
-  // Verify invite link room code exists on server
   useEffect(() => {
     if (!initialCode || initialCode.length < 4 || room) {
       return;
@@ -145,25 +145,55 @@ export function OnlineLobbyModal({
 
   const canShare = typeof navigator !== 'undefined' && typeof navigator.share === 'function';
 
-  // Full-screen Arena of Valor / Liên Quân-style clickable 5v5 seat room!
+  // Full-screen 5v5 / 1v1 clickable seat room
   if (room && room.status === 'waiting') {
     const isCustom = Boolean(room.customMode);
     const topSeats = isCustom ? [0, 1, 2, 3, 4] : [0];
     const bottomSeats = isCustom ? [5, 6, 7, 8, 9] : [1];
     const findOccupant = (seatIdx: number) =>
-      room.players.find((p) => p && (p.seat ?? (p.slot)) === seatIdx) ?? null;
-    const totalInRoom = room.players.filter(Boolean).length;
-    const totalConfirmed = room.players.filter((p) => p?.ready).length;
+      room.players.find((p) => p && (p.seat ?? p.slot) === seatIdx) ?? null;
+
+    const activePlayers = room.players.filter((p): p is NonNullable<typeof p> => p !== null);
+    const totalInRoom = activePlayers.length;
+    const totalConfirmed = activePlayers.filter((p) => p.ready).length;
     const blueCount = topSeats.filter((s) => findOccupant(s)).length;
     const redCount = bottomSeats.filter((s) => findOccupant(s)).length;
-    const bothTeamsReady = blueCount > 0 && redCount > 0;
+    const bothTeamsHavePlayers = blueCount > 0 && redCount > 0;
+    const blueAllReady =
+      blueCount > 0 &&
+      topSeats.every((s) => {
+        const occ = findOccupant(s);
+        return !occ || occ.ready;
+      });
+    const redAllReady =
+      redCount > 0 &&
+      bottomSeats.every((s) => {
+        const occ = findOccupant(s);
+        return !occ || occ.ready;
+      });
+    const allReady = bothTeamsHavePlayers && activePlayers.every((p) => p.ready);
+    const canStartFromLobby = isCustom
+      ? allReady
+      : bothTeamsHavePlayers && totalInRoom >= (room.teamSize ?? 1) * 2 && allReady;
+
+    const readinessText = !bothTeamsHavePlayers
+      ? 'Cần ít nhất 1 người ở mỗi bên (Team Xanh & Team Đỏ)!'
+      : blueAllReady && !redAllReady
+        ? 'Team Xanh đã sẵn sàng — Chờ bên kia xác nhận!'
+        : redAllReady && !blueAllReady
+          ? 'Team Đỏ đã sẵn sàng — Chờ bên kia xác nhận!'
+          : !allReady
+            ? 'Chờ bên kia xác nhận (tất cả người chơi phải bấm Xác Nhận).'
+            : 'Cả 2 bên đã sẵn sàng!';
+
     const myPlayer = mySlot !== null ? room.players[mySlot] : null;
     const myReady = Boolean(myPlayer?.ready);
 
     const renderSeat = (seatIdx: number, team: 0 | 1) => {
       const occ = findOccupant(seatIdx);
       const isMe = occ !== null && occ.slot === mySlot;
-      const isHost = occ !== null && occ.slot === 0;
+      const isHost = occ !== null && occ.slot === (room.hostSlot ?? 0);
+      const skinDef = occ ? getSkinDef(occ.fighterId, occ.skinId) : null;
       const borderClass = occ
         ? isMe
           ? 'border-[#F0C869] bg-[#16344B]'
@@ -176,6 +206,7 @@ export function OnlineLobbyModal({
         <div key={seatIdx} className="flex flex-col items-center gap-1 min-w-0">
           <button
             type="button"
+            data-testid={`lobby-seat-${seatIdx}`}
             disabled={Boolean(occ && !isMe)}
             onClick={() => {
               if (!occ) {
@@ -188,7 +219,12 @@ export function OnlineLobbyModal({
           >
             {occ ? (
               <>
-                <FighterPortraitCanvas fighterId={occ.fighterId} width={88} height={88} />
+                <FighterPortraitCanvas
+                  fighterId={occ.fighterId}
+                  skinId={occ.skinId ?? 'default'}
+                  width={88}
+                  height={88}
+                />
                 {isHost && (
                   <span
                     title="Chủ phòng"
@@ -199,6 +235,13 @@ export function OnlineLobbyModal({
                   <span className="absolute top-1 right-1 w-4 h-4 rounded-full bg-emerald-500 text-white flex items-center justify-center border border-[#071117]">
                     <Check className="w-2.5 h-2.5" />
                   </span>
+                )}
+                {skinDef && skinDef.id !== 'default' && (
+                  <span
+                    title={skinDef.name}
+                    className="absolute top-1 left-1 w-2.5 h-2.5 rounded-full border border-white/80"
+                    style={{ backgroundColor: skinDef.accentColor }}
+                  />
                 )}
               </>
             ) : (
@@ -217,6 +260,11 @@ export function OnlineLobbyModal({
           >
             {occ ? occ.name : '-'}
           </span>
+          {occ && skinDef && (
+            <span className="text-[8.5px] sm:text-[9.5px] text-slate-300/80 truncate max-w-[68px] sm:max-w-[96px] leading-none">
+              {skinDef.id === 'default' ? 'Mặc định' : skinDef.name}
+            </span>
+          )}
         </div>
       );
     };
@@ -247,7 +295,7 @@ export function OnlineLobbyModal({
                   {isCustom ? 'PHÒNG CHỜ TỰ DO 5V5' : 'PHÒNG SOLO 1V1'}
                 </div>
                 <div className="text-[10px] sm:text-xs text-sky-200/80 truncate mt-0.5">
-                  Bấm vào bất kỳ ô trống (?) nào để đổi chỗ / đổi team!
+                  Bấm vào bất kỳ ô trống (?) nào để chuyển chỗ / đổi team!
                 </div>
               </div>
             </div>
@@ -269,10 +317,15 @@ export function OnlineLobbyModal({
           )}
 
           {/* Top Row (Team Xanh) — VS — Bottom Row (Team Đỏ) */}
-          <div className="flex-1 flex flex-col items-center justify-center gap-4 sm:gap-7">
+          <div className="flex-1 flex flex-col items-center justify-center gap-3 sm:gap-6">
             <div className="flex flex-col items-center gap-1.5 w-full">
-              <div className="text-[11px] font-extrabold uppercase tracking-widest text-sky-300">
-                Team Xanh ({topSeats.filter((s) => findOccupant(s)).length}/{topSeats.length})
+              <div className="flex items-center gap-2 text-[11px] font-extrabold uppercase tracking-widest text-sky-300">
+                <span>Team Xanh ({blueCount}/{topSeats.length})</span>
+                {blueAllReady && (
+                  <span className="px-1.5 py-0.5 rounded bg-emerald-500/25 border border-emerald-400/60 text-emerald-200 text-[9.5px]">
+                    Sẵn sàng
+                  </span>
+                )}
               </div>
               <div className={`grid ${isCustom ? 'grid-cols-5 gap-2 sm:gap-4' : 'grid-cols-1'}`}>
                 {topSeats.map((s) => renderSeat(s, 0))}
@@ -287,8 +340,13 @@ export function OnlineLobbyModal({
               <div className={`grid ${isCustom ? 'grid-cols-5 gap-2 sm:gap-4' : 'grid-cols-1'}`}>
                 {bottomSeats.map((s) => renderSeat(s, 1))}
               </div>
-              <div className="text-[11px] font-extrabold uppercase tracking-widest text-rose-300">
-                Team Đỏ ({bottomSeats.filter((s) => findOccupant(s)).length}/{bottomSeats.length})
+              <div className="flex items-center gap-2 text-[11px] font-extrabold uppercase tracking-widest text-rose-300">
+                <span>Team Đỏ ({redCount}/{bottomSeats.length})</span>
+                {redAllReady && (
+                  <span className="px-1.5 py-0.5 rounded bg-emerald-500/25 border border-emerald-400/60 text-emerald-200 text-[9.5px]">
+                    Sẵn sàng
+                  </span>
+                )}
               </div>
             </div>
           </div>
@@ -299,12 +357,12 @@ export function OnlineLobbyModal({
               {totalInRoom}/{room.maxPlayers ?? (isCustom ? 10 : 2)} người
             </span>
             <span className="px-2.5 py-1 rounded bg-[#071320]/85 border border-slate-600/50 text-emerald-300">
-              Sẵn sàng: {totalConfirmed}/{totalInRoom}
+              Xác nhận: {totalConfirmed}/{totalInRoom}
             </span>
           </div>
         </div>
 
-        {/* Right Slim Invite & Start Sidebar (matches Arena of Valor right panel!) */}
+        {/* Right Slim Invite & Start Sidebar */}
         <aside className="lg:w-64 shrink-0 bg-[#06121D]/92 border-t lg:border-t-0 lg:border-l border-slate-600/40 p-3 sm:p-4 pb-[max(0.9rem,env(safe-area-inset-bottom))] flex flex-col justify-between gap-3">
           <div className="hidden lg:flex flex-col gap-3">
             <div className="text-xs font-extrabold uppercase tracking-wider text-slate-300 border-b border-slate-700/70 pb-2">
@@ -347,15 +405,19 @@ export function OnlineLobbyModal({
               </p>
             )}
 
-            {!bothTeamsReady && (
-              <p className="text-[11px] font-bold text-amber-300 text-center">
-                Cần ít nhất 1 người ở mỗi bên (Team Xanh & Team Đỏ)!
-              </p>
-            )}
+            <p
+              data-testid="lobby-readiness-status"
+              className={`text-[11px] font-bold text-center ${
+                allReady ? 'text-emerald-300' : 'text-amber-300'
+              }`}
+            >
+              {readinessText}
+            </p>
 
             <div className="flex gap-2">
               <button
                 type="button"
+                data-testid="lobby-ready-btn"
                 onClick={onToggleReady}
                 className={`flex-1 min-h-[46px] px-3 rounded-lg font-extrabold text-sm uppercase tracking-wide flex items-center justify-center gap-1.5 cursor-pointer border-2 ${
                   myReady
@@ -366,11 +428,13 @@ export function OnlineLobbyModal({
                 <Check className="w-4 h-4" />
                 <span>{myReady ? 'Đã Xác Nhận' : 'Xác Nhận'}</span>
               </button>
-              {isCustom && mySlot === 0 && onStartPickPhase && (
+              {isCustom && mySlot === (room.hostSlot ?? 0) && onStartPickPhase && (
                 <button
                   type="button"
-                  disabled={!bothTeamsReady}
+                  data-testid="lobby-start-btn"
+                  disabled={!canStartFromLobby}
                   onClick={onStartPickPhase}
+                  title={!canStartFromLobby ? readinessText : 'Vào chọn tướng'}
                   className="min-h-[46px] px-3.5 rounded-lg bg-[#C8AA6E] hover:bg-[#D8BD85] disabled:opacity-40 disabled:cursor-not-allowed border-2 border-[#F6DC8C] text-[#071117] font-extrabold text-sm uppercase cursor-pointer shrink-0"
                 >
                   Bắt đầu
@@ -430,104 +494,104 @@ export function OnlineLobbyModal({
           </div>
         )}
 
-          <div className="space-y-4 sm:space-y-5">
-            <div>
-              <label
-                htmlFor="player-name-input"
-                className="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-1.5"
-              >
-                Tên hiển thị của bạn
-              </label>
-              <input
-                id="player-name-input"
-                type="text"
-                maxLength={18}
-                value={playerName}
-                onChange={(e) => setPlayerName(e.target.value)}
-                placeholder="Nhập tên của bạn..."
-                className="w-full h-12 rounded-xl bg-[#09161D] border border-slate-600/70 px-3.5 text-base text-white placeholder-slate-400 focus:outline-none focus:border-[#67C7C0]"
-              />
-            </div>
+        <div className="space-y-4 sm:space-y-5">
+          <div>
+            <label
+              htmlFor="player-name-input"
+              className="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-1.5"
+            >
+              Tên hiển thị của bạn
+            </label>
+            <input
+              id="player-name-input"
+              type="text"
+              maxLength={18}
+              value={playerName}
+              onChange={(e) => setPlayerName(e.target.value)}
+              placeholder="Nhập tên của bạn..."
+              className="w-full h-12 rounded-xl bg-[#09161D] border border-slate-600/70 px-3.5 text-base text-white placeholder-slate-400 focus:outline-none focus:border-[#67C7C0]"
+            />
+          </div>
 
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={() => { setTeamSize(1); setCustomMode(false); }}
-                className={`min-h-[46px] px-2 rounded-xl font-extrabold text-xs sm:text-sm border cursor-pointer ${
-                  !customMode
-                    ? 'bg-[#3E9E98] border-teal-200 text-[#051419]'
-                    : 'bg-[#09161D] border-slate-700 text-slate-300'
-                }`}
-              >
-                Solo 1vs1 (2 người)
-              </button>
-              <button
-                type="button"
-                onClick={() => { setTeamSize(2); setCustomMode(true); }}
-                className={`min-h-[46px] px-2 rounded-xl font-extrabold text-xs sm:text-sm border cursor-pointer ${
-                  customMode
-                    ? 'bg-fuchsia-600 border-fuchsia-200 text-white'
-                    : 'bg-[#09161D] border-slate-700 text-slate-300'
-                }`}
-              >
-                Phòng Tự Do (5vs5)
-              </button>
-            </div>
-            {customMode && (
-              <p className="text-[11px] text-fuchsia-200/90 text-center -mt-2">
-                Tối đa 10 người (mỗi bên 5/5) — vào bao nhiêu chơi bấy nhiêu, tự bấm chọn Team Xanh / Team Đỏ!
-              </p>
-            )}
-
+          <div className="grid grid-cols-2 gap-2">
             <button
               type="button"
-              disabled={connecting}
-              onClick={() => onCreateRoom(playerName, teamSize, customMode)}
-              className="w-full min-h-[52px] px-5 py-3 rounded-xl bg-[#E11D48] hover:bg-[#BE123C] disabled:opacity-60 text-white font-bold text-base flex items-center justify-center gap-2.5 cursor-pointer shadow-lg shadow-rose-950/40"
+              onClick={() => { setTeamSize(1); setCustomMode(false); }}
+              className={`min-h-[46px] px-2 rounded-xl font-extrabold text-xs sm:text-sm border cursor-pointer ${
+                !customMode
+                  ? 'bg-[#3E9E98] border-teal-200 text-[#051419]'
+                  : 'bg-[#09161D] border-slate-700 text-slate-300'
+              }`}
             >
-              {connecting ? <Loader2 className="w-5 h-5 animate-spin" /> : <PlusCircle className="w-5 h-5" />}
-              <span>Tạo Phòng Mới & Lấy Link Mời</span>
+              Solo 1vs1 (2 người)
             </button>
-
-            <div className="relative flex items-center py-1">
-              <div className="flex-grow border-t border-slate-700" />
-              <span className="mx-3 text-[11px] font-semibold uppercase text-slate-400">
-                Hoặc vào phòng bằng mã
-              </span>
-              <div className="flex-grow border-t border-slate-700" />
-            </div>
-
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                onJoinRoom(codeInput, playerName);
-              }}
-              className="flex flex-col sm:flex-row gap-2.5"
+            <button
+              type="button"
+              onClick={() => { setTeamSize(2); setCustomMode(true); }}
+              className={`min-h-[46px] px-2 rounded-xl font-extrabold text-xs sm:text-sm border cursor-pointer ${
+                customMode
+                  ? 'bg-fuchsia-600 border-fuchsia-200 text-white'
+                  : 'bg-[#09161D] border-slate-700 text-slate-300'
+              }`}
             >
-              <label htmlFor="room-code-input" className="sr-only">
-                Nhập mã phòng
-              </label>
-              <input
-                id="room-code-input"
-                type="text"
-                maxLength={6}
-                autoCapitalize="characters"
-                autoComplete="off"
-                value={codeInput}
-                onChange={(e) => setCodeInput(normalizeRoomCode(e.target.value))}
-                placeholder="MÃ PHÒNG (VD: K24AB)"
-                className="flex-1 h-12 rounded-xl bg-[#09161D] border border-slate-600/70 px-4 font-mono-tabular text-lg font-bold tracking-widest uppercase text-white placeholder-slate-500 focus:outline-none focus:border-[#67C7C0]"
-              />
-              <button
-                type="submit"
-                disabled={connecting}
-                className="min-h-[48px] px-6 py-2.5 rounded-xl bg-[#3E9E98] hover:bg-[#318580] disabled:opacity-60 text-[#051419] font-extrabold text-sm flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer"
-              >
-                <LogIn className="w-4 h-4" />
-                <span>Vào Phòng</span>
-              </button>
-            </form>
+              Phòng Tự Do (5vs5)
+            </button>
           </div>
+          {customMode && (
+            <p className="text-[11px] text-fuchsia-200/90 text-center -mt-2">
+              Tối đa 10 người (mỗi bên 5/5) — vào bao nhiêu chơi bấy nhiêu, tự bấm chọn Team Xanh / Team Đỏ!
+            </p>
+          )}
+
+          <button
+            type="button"
+            disabled={connecting}
+            onClick={() => onCreateRoom(playerName, teamSize, customMode)}
+            className="w-full min-h-[52px] px-5 py-3 rounded-xl bg-[#E11D48] hover:bg-[#BE123C] disabled:opacity-60 text-white font-bold text-base flex items-center justify-center gap-2.5 cursor-pointer shadow-lg shadow-rose-950/40"
+          >
+            {connecting ? <Loader2 className="w-5 h-5 animate-spin" /> : <PlusCircle className="w-5 h-5" />}
+            <span>Tạo Phòng Mới & Lấy Link Mời</span>
+          </button>
+
+          <div className="relative flex items-center py-1">
+            <div className="flex-grow border-t border-slate-700" />
+            <span className="mx-3 text-[11px] font-semibold uppercase text-slate-400">
+              Hoặc vào phòng bằng mã
+            </span>
+            <div className="flex-grow border-t border-slate-700" />
+          </div>
+
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              onJoinRoom(codeInput, playerName);
+            }}
+            className="flex flex-col sm:flex-row gap-2.5"
+          >
+            <label htmlFor="room-code-input" className="sr-only">
+              Nhập mã phòng
+            </label>
+            <input
+              id="room-code-input"
+              type="text"
+              maxLength={6}
+              autoCapitalize="characters"
+              autoComplete="off"
+              value={codeInput}
+              onChange={(e) => setCodeInput(normalizeRoomCode(e.target.value))}
+              placeholder="MÃ PHÒNG (VD: K24AB)"
+              className="flex-1 h-12 rounded-xl bg-[#09161D] border border-slate-600/70 px-4 font-mono-tabular text-lg font-bold tracking-widest uppercase text-white placeholder-slate-500 focus:outline-none focus:border-[#67C7C0]"
+            />
+            <button
+              type="submit"
+              disabled={connecting}
+              className="min-h-[48px] px-6 py-2.5 rounded-xl bg-[#3E9E98] hover:bg-[#318580] disabled:opacity-60 text-[#051419] font-extrabold text-sm flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer"
+            >
+              <LogIn className="w-4 h-4" />
+              <span>Vào Phòng</span>
+            </button>
+          </form>
+        </div>
       </div>
     </div>
   );

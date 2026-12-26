@@ -37,7 +37,7 @@ test('R2: HTML, TitleScreen, and RosterSelectScreen enforce clean branding and h
   assert.equal(/\.gender/.test(selectTsx), false, 'RosterSelectScreen must not display gender');
   assert.equal(/60fps/i.test(selectTsx), false, 'RosterSelectScreen must not mention 60fps');
   assert.equal(/10 chiến thần/i.test(selectTsx), false, 'RosterSelectScreen must not mention 10 chiến thần');
-  assert.match(selectTsx, /isAiLockedMode/, 'RosterSelectScreen must lock AI selection in AI mode');
+  assert.match(selectTsx, /Chọn AI/, 'RosterSelectScreen must allow changing AI fighter in AI mode');
   assert.match(selectTsx, /const displayTimer = isOnline \?/, 'Pick timer must only run in online mode');
 });
 

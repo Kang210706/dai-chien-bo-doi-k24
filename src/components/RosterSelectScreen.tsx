@@ -108,8 +108,7 @@ export function RosterSelectScreen({
   const hostSlot = onlineRoom?.hostSlot ?? 0;
   const isHost = isOnline && onlineSlot === hostSlot;
   const canEditMap = !isOnline || isHost;
-  const isAiLockedMode = mode === 'ai';
-  const effectivePickSlot = isAiLockedMode ? 0 : activePickSlot;
+  const effectivePickSlot = activePickSlot;
 
   const [p1Locked, setP1Locked] = useState(false);
   const [p2Locked, setP2Locked] = useState(false);
@@ -243,12 +242,12 @@ export function RosterSelectScreen({
     });
     redEntries.push({
       key: 'r-0',
-      name: mode === 'ai' ? 'Máy (AI · Khóa)' : 'Người chơi 2',
+      name: mode === 'ai' ? 'Máy (AI)' : 'Người chơi 2',
       sub: `${getFighterSpec(p2Id).name} · ${getSkinDef(p2Id, p2Skin).name}`,
       fighterId: p2Id,
       skinId: p2Skin,
-      locked: mode === 'ai' ? true : p2Locked,
-      isMe: mode === 'local' && effectivePickSlot === 1,
+      locked: mode === 'ai' ? false : p2Locked,
+      isMe: (mode === 'local' || mode === 'ai') && effectivePickSlot === 1,
     });
   }
 
@@ -589,7 +588,7 @@ export function RosterSelectScreen({
                   >
                     {myTeamLive === 1 ? 'Đang ở đây' : 'Vào Đỏ'}
                   </button>
-                ) : mode === 'local' ? (
+                ) : mode === 'local' || mode === 'ai' ? (
                   <button
                     type="button"
                     onClick={() => onChangePickSlot(1)}
@@ -597,12 +596,8 @@ export function RosterSelectScreen({
                       effectivePickSlot === 1 ? 'bg-rose-600 border-rose-200 text-white' : 'bg-[#091A22] border-slate-700 text-slate-300'
                     }`}
                   >
-                    Chọn P2
+                    {mode === 'ai' ? 'Chọn AI' : 'Chọn P2'}
                   </button>
-                ) : mode === 'ai' ? (
-                  <span className="px-2 py-0.5 rounded text-[10px] font-extrabold bg-[#091A22] border border-rose-500/35 text-rose-300/90 flex items-center gap-1">
-                    <Lock className="w-2.5 h-2.5" /> Khóa AI
-                  </span>
                 ) : (
                   <span />
                 )}
@@ -615,13 +610,12 @@ export function RosterSelectScreen({
                 {redEntries.map((entry) => (
                   <div
                     key={entry.key}
-                    data-testid={mode === 'ai' ? 'ai-slot-locked' : undefined}
-                    onClick={mode === 'local' ? () => onChangePickSlot(1) : undefined}
-                    role={mode === 'local' ? 'button' : undefined}
-                    tabIndex={mode === 'local' ? 0 : undefined}
-                    onKeyDown={mode === 'local' ? (e) => { if (e.key === 'Enter' || e.key === ' ') onChangePickSlot(1); } : undefined}
+                    onClick={mode === 'local' || mode === 'ai' ? () => onChangePickSlot(1) : undefined}
+                    role={mode === 'local' || mode === 'ai' ? 'button' : undefined}
+                    tabIndex={mode === 'local' || mode === 'ai' ? 0 : undefined}
+                    onKeyDown={mode === 'local' || mode === 'ai' ? (e) => { if (e.key === 'Enter' || e.key === ' ') onChangePickSlot(1); } : undefined}
                     className={`flex items-center flex-row-reverse text-right gap-2 p-1.5 rounded-xl border ${
-                      mode === 'local' ? 'cursor-pointer hover:border-[#C8AA6E]/80' : 'cursor-default'
+                      mode === 'local' || mode === 'ai' ? 'cursor-pointer hover:border-[#C8AA6E]/80' : 'cursor-default'
                     } ${
                       entry.isMe
                         ? 'bg-rose-900/55 border-[#C8AA6E]'
